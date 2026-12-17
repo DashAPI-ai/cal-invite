@@ -22,3 +22,5 @@ gemfiles/*.lock
 
 # Claude Code local settings
 .claude/
+
+/V1-FINDINGS.local.md
