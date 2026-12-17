@@ -5,14 +5,8 @@ class CalendarInviteMailer < ApplicationMailer
   def event_invitation(event)
     @event = event
 
-    # Generate ICS file content
-    ics_content = CalInvite::Providers::Ics.new(event).generate
-
-    # Attach ICS file
-    attachments['event.ics'] = {
-      mime_type: 'text/calendar',
-      content: ics_content
-    }
+    file = event.calendar_attachment(filename: "event.ics")
+    attachments[file.filename] = { mime_type: file.content_type, content: file.content }
 
     mail(
       to: @event.attendees,

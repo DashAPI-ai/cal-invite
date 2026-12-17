@@ -19,10 +19,10 @@ gem "tailwindcss-rails"
 # Build JSON APIs with ease [https://github.com/rails/jbuilder]
 gem "jbuilder"
 
-# Cal Invite gem [https://github.com/the-pew-inc/cal-invite]
-gem "cal-invite"
+# Cal Invite gem [https://github.com/DashAPI-ai/cal-invite]
+gem "cal-invite", "~> 1.0"
 # For local development against unreleased gem changes:
-# gem "cal-invite", path: "../../"
+# gem "cal-invite", "~> 1.0", path: "../../"
 
 gem "letter_opener", group: :development
 

@@ -14,12 +14,13 @@ You describe an event once and get a link or `.ics` content for each provider. W
 
 - [Installation](#installation)
 - [Quick start](#quick-start)
+- [Recurring meetings and schedules](#recurring-meetings-and-schedules)
 - [Providers](#providers)
 - [More examples](#more-examples)
 - [Serving a downloadable .ics file](#serving-a-downloadable-ics-file)
 - [Sending email invites with RSVP](#sending-email-invites-with-rsvp)
 - [Things to know](#things-to-know)
-- [Upgrading to 1.0](#upgrading-to-10)
+- [Upgrading to v1.0.0](UPGRADING.md)
 - [Documentation](#documentation)
 - [Development](#development)
 - [Sponsor](#sponsor)
@@ -157,7 +158,7 @@ file = event.calendar_attachment(method: :request)
 attachments[file.filename] = { mime_type: file.content_type, content: file.content }
 ```
 
-Save `event.uid`. To reschedule or cancel later, rebuild the event with the same `uid` and a higher `sequence`, then send `method: :request` again (for a reschedule) or `method: :cancel`. See [Updating and cancelling invites](CONFIGURATION.md#updating-and-cancelling-invites). The [example Rails app](Example/calendar_app) has a working implementation.
+Save `event.uid`. To reschedule or cancel later, rebuild the event with the same `uid` and a higher `sequence`, then send `method: :request` again (for a reschedule) or `method: :cancel`. See [Updating and cancelling invites](CONFIGURATION.md#updating-and-cancelling-invites). The [Rails example](https://github.com/DashAPI-ai/cal-invite/tree/main/Example/calendar_app) demonstrates private invitations, updates and cancellations.
 
 ## Things to know
 
@@ -176,9 +177,9 @@ CalInvite.configure do |config|
 end
 ```
 
-## Upgrading to 1.0
+## Upgrading to v1.0.0
 
-Read the [release notes and migration checklist](RELEASE_NOTES.md) before upgrading. Plain downloads now omit `METHOD`. Explicit scheduling methods validate the organizer and participants. The deprecated cache settings, webhook secret and global provider alias have been removed. Input validation is stricter, and failed updates preserve the original event.
+Follow the [step-by-step upgrade guide](UPGRADING.md) and review the [release notes](RELEASE_NOTES.md). Plain downloads now omit `METHOD`. Explicit scheduling methods validate the organizer and participants. The deprecated cache settings, webhook secret and global provider alias have been removed. Input validation is stricter, and failed updates preserve the original event.
 
 ## Documentation
 
@@ -196,7 +197,7 @@ bundle exec rake test TEST=test/cal_invite/event_test.rb   # one file
 bin/console                                                # IRB with the local lib/ loaded
 ```
 
-To try unreleased changes in the [example Rails app](Example/calendar_app), switch its Gemfile to the commented-out `gem "cal-invite", "~> 1.0", path: "../../"` line and run `bundle install`. Switch it back before committing.
+To try unreleased changes in the [example Rails app](https://github.com/DashAPI-ai/cal-invite/tree/main/Example/calendar_app#readme), switch its Gemfile to the commented-out `gem "cal-invite", "~> 1.0", path: "../../"` line and run `bundle install`. Switch it back before committing.
 
 To release, bump `lib/cal_invite/version.rb`, update `CHANGELOG.md`, merge to `main`, and push a `vX.Y.Z` tag. CI then runs the tests, publishes the gem to RubyGems and deploys the docs.
 

@@ -20,6 +20,7 @@ Rails.application.routes.draw do
   resources :calendars do
     collection do
       get :download_ics
+      get :schedule
       post :send_test_email  # This creates the send_test_email_calendars_path helper
     end
   end

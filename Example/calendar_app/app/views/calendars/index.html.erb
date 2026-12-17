@@ -1,14 +1,19 @@
 <%# app/views/calendars/index.html.erb %>
 
 <div class="py-10">
-  <h1 class="text-3xl font-bold tracking-tight text-slate-900">Calendar Invite Examples</h1>
+  <h1 class="text-3xl font-bold tracking-tight text-slate-900">CalInvite <%= CalInvite::VERSION %> examples</h1>
   <p class="mt-2 text-slate-600 max-w-2xl">
     Live demos of every <code class="px-1 py-0.5 rounded bg-slate-100 text-sm">cal_invite</code> provider:
     add-to-calendar links for Google, Outlook, Office 365 and Yahoo, plus downloadable
     <code class="px-1 py-0.5 rounded bg-slate-100 text-sm">.ics</code> files for Apple Calendar and generic clients.
   </p>
 
-  <div class="mt-6 flex gap-3">
+  <div class="mt-6 flex flex-wrap gap-3">
+    <%= link_to schedule_calendars_path,
+        class: "inline-flex items-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2.5" do %>
+      <%= icon(:download, css_class: "size-4") %>
+      Download team schedule (.ics)
+    <% end %>
     <%= button_to send_test_email_calendars_path,
         method: :post,
         class: "inline-flex items-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2.5 shadow-sm transition-colors" do %>
@@ -21,6 +26,12 @@
     <% end %>
   </div>
 </div>
+
+<%= render "event_section",
+    event: @recurring_event,
+    event_type: "recurring",
+    title: "Weekly planning",
+    description: "Four Mondays at 10 AM Pacific, skipping the third meeting. Download the .ics for the exception and reminder. The team schedule also includes the company all-day event." %>
 
 <%= render "event_section",
     event: @simple_event,
@@ -43,7 +54,6 @@
 <%= render "event_section",
     event: @rsvp_event,
     event_type: "rsvp",
-    method: :request,
     title: "RSVP Meeting Request",
     description: "Built with organizer: and generated with method: :request, so the downloaded .ics is a real RFC 5545 meeting request — mail clients show Accept / Decline actions instead of a plain attachment." %>
 
