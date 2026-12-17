@@ -85,7 +85,7 @@ module CalInvite
     #   each time you re-send a REQUEST or a CANCEL for the same :uid.
     # @option attributes [Array<Float>, Hash] :geo Location coordinates, e.g. [37.4595, -122.1418]
     #   or { lat:, lng: }
-    # @option attributes [Array<Integer>] :reminders Minutes-before-start values; one VALARM per entry
+    # @option attributes [Array<Integer, Hash>] :reminders Minutes before start or hashes with minutes_before and description
     # @option attributes [Boolean] :busy (true) Whether this event shows as busy on free/busy lookups
     # @option attributes [Symbol, String] :visibility (:public) :public, :private, or :confidential
     # @option attributes [String] :rrule A raw RFC 5545 recurrence rule value, e.g. "FREQ=WEEKLY;COUNT=5"
@@ -178,11 +178,13 @@ module CalInvite
       self
     end
 
+    # @param method [Symbol, String, nil] Optional scheduling method
     # @return [String] serialized iCalendar content
     def to_ics(method: nil)
       generate_calendar_url(:ics, method: method)
     end
 
+    # @param provider [Symbol, String] web provider
     # @return [String] a single web link
     def calendar_url(provider)
       raise UnsupportedProviderError, "Expected a web provider" unless URL_PROVIDERS.include?(provider.to_s.to_sym)
@@ -190,6 +192,8 @@ module CalInvite
       generate_calendar_url(provider)
     end
 
+    # @param provider [Symbol, String, nil] single provider for per-session links
+    # @param providers [Array<Symbol>] providers included in the hash
     # @return [Hash, Array<String>] links by provider, or one link per session for a named provider
     def calendar_urls(provider = nil, providers: URL_PROVIDERS)
       validate!
@@ -206,6 +210,8 @@ module CalInvite
       end
     end
 
+    # @param method [Symbol, String, nil] optional scheduling method
+    # @param filename [String] attachment name to sanitize
     # @return [Attachment] content and matching MIME metadata
     def calendar_attachment(method: nil, filename: "meeting.ics")
       headers = Providers::IcsDownload.headers(filename, method: method)

@@ -42,6 +42,8 @@ module CalInvite
       # Generates the complete ICS calendar content with proper calendar properties.
       # Handles all event types: all-day, regular, and multi-day sessions.
       #
+      # @param events [Array<Event>] events to serialize
+      # @param name [String, nil] optional calendar name
       # @return [String] The complete ICS calendar content in iCalendar format
       def generate(events: [event], name: event.calendar_name)
         events.each(&:validate!)
@@ -163,6 +165,7 @@ module CalInvite
       #
       # @param start_time [Time] The event start time
       # @param end_time [Time] The event end time
+      # @param uid [String] stable session or event identifier
       # @return [Array<String>] Array of iCalendar format lines for the event
       def generate_vevent(start_time, end_time, uid)
         vevent = [

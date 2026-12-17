@@ -11,6 +11,8 @@ Dir.mktmpdir do |directory|
   package.extract_files(directory)
   $LOAD_PATH.unshift(File.join(directory, "lib"))
   require "cal_invite"
+  source = CalInvite::Event.instance_method(:to_ics).source_location.first
+  abort "Loaded checkout instead of packaged gem" unless File.identical?(source, File.join(directory, "lib/cal_invite/event.rb"))
   abort "Version mismatch" unless CalInvite::VERSION == package.spec.version.to_s
   abort "ActiveSupport loaded" if defined?(ActiveSupport)
 

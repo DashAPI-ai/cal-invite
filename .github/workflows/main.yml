@@ -63,7 +63,7 @@ jobs:
       - run: bundle-audit check --update
       - run: npm audit --prefix Example/calendar_app
       - run: gem build cal-invite.gemspec
-      - run: ruby test/verify_package.rb cal-invite-*.gem
+      - run: bundle exec ruby test/verify_package.rb cal-invite-*.gem
 
   lint:
     name: Lint workflows
@@ -87,16 +87,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Verify tag matches main and the declared version
-        run: |
-          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
-          test "$GITHUB_REF_NAME" = "v$(ruby -r ./lib/cal_invite/version -e 'print CalInvite::VERSION')"
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.4"
           bundler-cache: true
+      - name: Verify tag matches main and the declared version
+        run: |
+          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+          test "$GITHUB_REF_NAME" = "v$(ruby -r ./lib/cal_invite/version -e 'print CalInvite::VERSION')"
       - run: gem build cal-invite.gemspec
-      - run: ruby test/verify_package.rb cal-invite-*.gem
+      - run: bundle exec ruby test/verify_package.rb cal-invite-*.gem
       - name: Exchange GitHub identity for RubyGems credentials
         if: vars.RUBYGEMS_TRUSTED_PUBLISHING == 'true'
         uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
