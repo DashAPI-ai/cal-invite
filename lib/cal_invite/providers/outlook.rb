@@ -40,6 +40,7 @@ module CalInvite
       # @return [String] The Outlook.com calendar URL
       # @raise [ArgumentError] If required time fields are missing for non-all-day events
       def generate
+        event.validate!
         if event.all_day
           generate_all_day_event
         else
@@ -62,8 +63,7 @@ module CalInvite
         }
 
         # Set start and end dates
-        start_date = event.start_time || Time.now
-        end_date = event.end_time || (start_date + 86400)
+        start_date, end_date = event.date_range
         params[:startdt] = format_date(start_date)
         params[:enddt] = format_date(end_date)
 
@@ -107,7 +107,7 @@ module CalInvite
       # @return [String] The formatted UTC time (YYYY-MM-DDThh:mm:ssZ)
       def format_time(time)
         # Always use UTC format, timezone is handled by the calendar
-        time.utc.strftime('%Y-%m-%dT%H:%M:%SZ')
+        time.getutc.strftime('%Y-%m-%dT%H:%M:%SZ')
       end
 
       # Adds optional parameters to the URL parameters hash.
@@ -116,10 +116,7 @@ module CalInvite
       # @param params [Hash] The parameters hash to update
       # @return [Hash] The updated parameters hash
       def add_optional_params(params)
-        description_parts = []
-        description_parts << format_description if format_description
-        description_parts << "Virtual Meeting URL: #{format_url}" if format_url
-        params[:body] = url_encode(description_parts.join("\n\n")) if description_parts.any?
+        params[:body] = url_encode(format_description_with_url)
         params[:location] = url_encode(format_location) if format_location
 
         if attendees_list.any?

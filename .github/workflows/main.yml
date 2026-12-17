@@ -31,6 +31,11 @@ jobs:
       matrix:
         ruby-version: ["3.3", "3.4"]
         rails-version: ["6", "7", "8"]
+        include:
+          - { ruby-version: "3.0", rails-version: "6" }
+          - { ruby-version: "3.1", rails-version: "7" }
+          - { ruby-version: "3.2", rails-version: "8" }
+          - { ruby-version: "4.0", rails-version: "81" }
       fail-fast: false
     timeout-minutes: 20
     env:
@@ -45,8 +50,21 @@ jobs:
       - name: Run tests
         run: bundle exec rake test
 
-  # Lints the workflow files. Shellcheck is off: it reports info-level nits in
-  # the publish script that are not worth changing.
+  package:
+    name: Audit and verify packaged gem
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - run: gem install bundler-audit --no-document
+      - run: bundle-audit check --update
+      - run: npm audit --prefix Example/calendar_app
+      - run: gem build cal-invite.gemspec
+      - run: bundle exec ruby test/verify_package.rb cal-invite-*.gem
+
   lint:
     name: Lint workflows
     runs-on: ubuntu-latest
@@ -59,30 +77,37 @@ jobs:
 
   build:
     name: Build + Publish
-    needs: test
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: [test, lint, package]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@v1
         with:
-          ruby-version: 3.3
+          fetch-depth: 0
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
           bundler-cache: true
-      - name: Prepare for publishing
+      - name: Verify tag matches main and the declared version
         run: |
-          mkdir -p $HOME/.gem
-          touch $HOME/.gem/credentials
-          chmod 0600 $HOME/.gem/credentials
-          printf -- "---\n:rubygems_api_key: ${GEM_HOST_API_KEY}\n" > $HOME/.gem/credentials
-      - name: Build and publish
-        run: |
-          gem build *.gemspec
-          gem push *.gem
+          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+          test "$GITHUB_REF_NAME" = "v$(ruby -r ./lib/cal_invite/version -e 'print CalInvite::VERSION')"
+      - run: gem build cal-invite.gemspec
+      - run: bundle exec ruby test/verify_package.rb cal-invite-*.gem
+      - name: Exchange GitHub identity for RubyGems credentials
+        if: vars.RUBYGEMS_TRUSTED_PUBLISHING == 'true'
+        uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
+      - name: Publish using trusted publishing
+        if: vars.RUBYGEMS_TRUSTED_PUBLISHING == 'true'
+        run: gem push cal-invite-*.gem
+      - name: Publish using the existing RubyGems credential
+        if: vars.RUBYGEMS_TRUSTED_PUBLISHING != 'true'
+        run: gem push cal-invite-*.gem
         env:
-          GEM_HOST_API_KEY: "${{secrets.RUBYGEMS_AUTH_TOKEN}}"
+          GEM_HOST_API_KEY: "${{ secrets.RUBYGEMS_AUTH_TOKEN }}"
 
   # Release-time docs. Docs also deploy on their own from main (see documentation.yml).
   documentation:

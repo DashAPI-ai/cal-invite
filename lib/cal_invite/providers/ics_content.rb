@@ -34,7 +34,7 @@ module CalInvite
       # @return [Hash] HTTP headers for the ICS file download
       def self.headers(filename, method: nil)
         content_type = 'text/calendar; charset=UTF-8'
-        content_type += "; method=#{method == :decline_counter ? 'DECLINECOUNTER' : method.to_s.upcase}" if method
+        content_type += "; method=#{Scheduling::METHODS.fetch(Scheduling.normalize(method))}" unless method.nil?
 
         {
           'Content-Type' => content_type,
@@ -47,7 +47,7 @@ module CalInvite
       # @param filename [String] The filename to sanitize
       # @return [String] The sanitized filename
       def self.sanitize_filename(filename)
-        filename.gsub(/[^0-9A-Za-z.\-]/, '_')
+        Validation.text(filename, "filename", multiline: true).gsub(/[^0-9A-Za-z.\-]/, '_')
       end
 
       # Wraps ICS content with appropriate download information.

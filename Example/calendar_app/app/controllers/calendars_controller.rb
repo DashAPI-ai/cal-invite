@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 # app/controllers/calendars_controller.rb
 class CalendarsController < ApplicationController
+  before_action :require_demo_admin, only: :send_test_email
+  rate_limit to: 5, within: 1.minute, only: :send_test_email
+
   def index
     @simple_event = create_simple_event
     @all_day_event = create_all_day_event
@@ -30,7 +33,7 @@ class CalendarsController < ApplicationController
     provider = params[:provider]&.to_sym || :ics
     raise ArgumentError, "Invalid provider" unless [:ics, :ical].include?(provider)
 
-    method = params[:method] == 'request' ? :request : :publish
+    method = params[:event_type] == 'rsvp' && params[:method] == 'request' ? :request : nil
 
     # Use the provider directly from the gem
     provider_class = CalInvite::Providers.const_get(provider.to_s.capitalize)

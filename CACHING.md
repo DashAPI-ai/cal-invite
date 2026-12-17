@@ -1,6 +1,6 @@
 # Caching CalInvite output in your application
 
-CalInvite doesn't cache anything (see the [0.3.0 changelog](CHANGELOG.md)). Building a URL or `.ics` file is in-memory string work that takes microseconds, and the gem can't know when your data changes. Your application does, so caching belongs there.
+CalInvite doesn't cache anything (see the [0.3.0 changelog](CHANGELOG.md)). Building a URL or `.ics` file uses in-memory formatting and local timezone data, and the gem can't know when your data changes. Your application does, so caching belongs there.
 
 This guide shows a few ways to do it in plain Ruby, Rails, Sinatra, Hanami and Grape. It isn't exhaustive. Every example was run against the framework version named in its section.
 
@@ -89,7 +89,7 @@ end
 ICS_CACHE = IcsCache.new
 
 def meeting_ics(meeting)
-  ICS_CACHE.fetch([meeting.cache_version, :ics, :publish]) do
+  ICS_CACHE.fetch([meeting.cache_version, :ics, :download]) do
     meeting.to_cal_invite_event.generate_calendar_url(:ics)
   end
 end
@@ -145,7 +145,7 @@ class MeetingsController < ApplicationController
       format.ics do
         # ETag from meeting.cache_key_with_version, Last-Modified from updated_at (rule 3)
         if stale?(meeting, public: true)
-          ics = Rails.cache.fetch([meeting, :ics, :publish]) do
+          ics = Rails.cache.fetch([meeting, :ics, :download]) do
             meeting.to_cal_invite_event.generate_calendar_url(:ics)
           end
           send_data ics, type: :ics, disposition: "inline", filename: "meeting-#{meeting.id}.ics"

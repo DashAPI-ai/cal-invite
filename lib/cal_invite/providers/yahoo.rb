@@ -42,6 +42,7 @@ module CalInvite
       #   multiple URLs (separated by newlines) for multi-day sessions
       # @raise [ArgumentError] If required time fields are missing for non-all-day events
       def generate
+        event.validate!
         if event.all_day
           generate_all_day_event
         elsif event.multi_day_sessions.any?
@@ -58,8 +59,7 @@ module CalInvite
       #
       # @return [String] The Yahoo Calendar URL for an all-day event
       def generate_all_day_event
-        start_date = event.start_time || Time.now
-        end_date = event.end_time || (start_date + 86400)
+        start_date, end_date = event.date_range
 
         params = {
           v: 60,
@@ -68,7 +68,7 @@ module CalInvite
           title: event.title,
           st: format_date(start_date),
           et: format_date(end_date),
-          desc: format_description,
+          desc: format_description_with_url,
           in_loc: format_location,
           crnd: event.timezone,
           allday: 'true'
@@ -86,10 +86,6 @@ module CalInvite
         raise ArgumentError, "Start time is required" unless event.start_time
         raise ArgumentError, "End time is required" unless event.end_time
 
-        description_parts = []
-        description_parts << format_description if format_description
-        description_parts << "Virtual Meeting URL: #{format_url}" if format_url
-
         params = {
           v: 60,
           view: 'd',
@@ -97,7 +93,7 @@ module CalInvite
           title: event.title,
           st: format_time(event.start_time),
           et: format_time(event.end_time),
-          desc: description_parts.join("\n\n"),
+          desc: format_description_with_url,
           in_loc: format_location,
           crnd: event.timezone
         }
@@ -118,7 +114,7 @@ module CalInvite
             title: event.title,
             st: format_time(session[:start_time]),
             et: format_time(session[:end_time]),
-            desc: format_description,
+            desc: format_description_with_url,
             in_loc: format_location,
             crnd: event.timezone
           }
@@ -144,7 +140,7 @@ module CalInvite
       # @return [String] The formatted UTC time (YYYYMMDDTHHmmSSZ)
       def format_time(time)
         # Always use UTC format for the URL, timezone is passed separately
-        time.utc.strftime("%Y%m%dT%H%M%SZ")
+        time.getutc.strftime("%Y%m%dT%H%M%SZ")
       end
     end
   end

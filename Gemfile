@@ -11,3 +11,5 @@ group :development, :test do
 end
 
 gem "simplecov", require: false, group: :test
+
+gem "icalendar", "~> 2.10", require: false, group: :test

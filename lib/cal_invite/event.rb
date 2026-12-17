@@ -33,28 +33,13 @@
 #   this; other clients don't expose an equivalent control
 module CalInvite
   class Event
+    ATTRIBUTES = %i[title description location url attendees timezone show_attendees notes
+                    multi_day_sessions all_day organizer uid sequence geo reminders busy
+                    visibility rrule calendar_name importance allow_counter start_date end_date
+                    recurrence exception_dates additional_dates recurrence_id conference
+                    attachments categories status].freeze
+    attr_accessor(*ATTRIBUTES)
     attr_writer :start_time, :end_time
-    attr_accessor :title,
-                  :description,
-                  :location,
-                  :url,
-                  :attendees,
-                  :timezone,
-                  :show_attendees,
-                  :notes,
-                  :multi_day_sessions,
-                  :all_day,
-                  :organizer,
-                  :uid,
-                  :sequence,
-                  :geo,
-                  :reminders,
-                  :busy,
-                  :visibility,
-                  :rrule,
-                  :calendar_name,
-                  :importance,
-                  :allow_counter
 
     # The event start. Without an explicit value, a multi-day event spans
     # from its earliest session start, so single-event URL providers (Google,
@@ -100,7 +85,7 @@ module CalInvite
     #   each time you re-send a REQUEST or a CANCEL for the same :uid.
     # @option attributes [Array<Float>, Hash] :geo Location coordinates, e.g. [37.4595, -122.1418]
     #   or { lat:, lng: }
-    # @option attributes [Array<Integer>] :reminders Minutes-before-start values; one VALARM per entry
+    # @option attributes [Array<Integer, Hash>] :reminders Minutes before start or hashes with minutes_before and description
     # @option attributes [Boolean] :busy (true) Whether this event shows as busy on free/busy lookups
     # @option attributes [Symbol, String] :visibility (:public) :public, :private, or :confidential
     # @option attributes [String] :rrule A raw RFC 5545 recurrence rule value, e.g. "FREQ=WEEKLY;COUNT=5"
@@ -109,20 +94,26 @@ module CalInvite
     # @option attributes [Boolean] :allow_counter (true) false emits X-MICROSOFT-DISALLOW-COUNTER
     #
     # @raise [ArgumentError] If required attributes are missing or invalid, or a key isn't an Event attribute
+    # @option attributes [Date] :start_date First day of an all-day event
+    # @option attributes [Date] :end_date Exclusive end day
+    # @option attributes [Hash] :recurrence Structured alternative to rrule
+    # @option attributes [Array<Date, Time>] :exception_dates Omitted occurrences
+    # @option attributes [Array<Date, Time>] :additional_dates Extra occurrences
+    # @option attributes [Date, Time] :recurrence_id Original occurrence being replaced
+    # @option attributes [Hash] :conference Meeting URL, label and features
+    # @option attributes [Array<Hash>] :attachments URI attachments
+    # @option attributes [Array<String>] :categories Event categories
+    # @option attributes [Symbol] :status Confirmed, tentative or cancelled
     def initialize(attributes = {})
-      attributes = attributes.dup # never mutate the caller's hash
-      @show_attendees = attributes.delete(:show_attendees) || false
-      @timezone = attributes.delete(:timezone) || CalInvite.configuration&.timezone || 'UTC'
-      @multi_day_sessions = attributes.delete(:multi_day_sessions) || []
-      @all_day = attributes.delete(:all_day) || false
-      @uid = attributes.delete(:uid) || generate_uid
-      @sequence = attributes.delete(:sequence) || 0
-      @busy = attributes.key?(:busy) ? attributes.delete(:busy) : true
-      @visibility = attributes.delete(:visibility) || :public
-      @allow_counter = attributes.key?(:allow_counter) ? attributes.delete(:allow_counter) : true
-
+      @show_attendees = @all_day = false
+      @timezone = CalInvite.configuration&.timezone || 'UTC'
+      @multi_day_sessions = []
+      @uid = generate_uid
+      @sequence = 0
+      @busy = @allow_counter = true
+      @visibility = :public
       assign_attributes(attributes)
-
+      @start_date = Date.today if all_day && !start_date && !@start_time
       validate!
     end
 
@@ -131,7 +122,7 @@ module CalInvite
     #
     # @param provider [Symbol, String] One of {CalInvite::Providers::SUPPORTED_PROVIDERS}
     #   (`:ics_content` is also accepted as a legacy alias of `:ics`)
-    # @param method [Symbol] The iCalendar METHOD to use (:publish, :request, :cancel,
+    # @param method [Symbol, String, nil] The iCalendar METHOD to use (:publish, :request, :cancel,
     #   :reply, :counter, or :decline_counter). Only honored by the ics-family providers
     #   (ics, ical, ics_content); ignored by URL-based providers.
     #   - :request (with an {#organizer} set) produces an invite that mail clients
@@ -163,7 +154,7 @@ module CalInvite
     #   event.uid = "the-original-uid@cal-invite"  # must match the original REQUEST
     #   event.sequence = 1                          # incremented from the original
     #   event.generate_calendar_url(:ics, method: :cancel)
-    def generate_calendar_url(provider, method: :publish)
+    def generate_calendar_url(provider, method: nil)
       validate!
       provider_class_for(provider).new(self, method: method).generate
     end
@@ -171,7 +162,7 @@ module CalInvite
     # Updates the event attributes with new values.
     #
     # @param new_attributes [Hash] The new attributes to update
-    # @return [void]
+    # @return [Event] the updated event
     # @raise [ArgumentError] If a key isn't an Event attribute (nothing is changed), or the updated attributes make the event invalid
     #
     # @example Update event title and time
@@ -180,8 +171,81 @@ module CalInvite
     #     start_time: Time.now + 3600
     #   )
     def update_attributes(new_attributes)
+      candidate = dup
+      candidate.send(:assign_attributes, new_attributes)
+      candidate.validate!
       assign_attributes(new_attributes)
+      self
+    end
+
+    # @param method [Symbol, String, nil] Optional scheduling method
+    # @return [String] serialized iCalendar content
+    def to_ics(method: nil)
+      generate_calendar_url(:ics, method: method)
+    end
+
+    # @param provider [Symbol, String] web provider
+    # @return [String] a single web link
+    def calendar_url(provider)
+      raise UnsupportedProviderError, "Expected a web provider" unless URL_PROVIDERS.include?(provider.to_s.to_sym)
+      raise ValidationError, "Use calendar_urls for multiple Yahoo sessions" if provider.to_s == "yahoo" && multi_day_sessions.size > 1
+      generate_calendar_url(provider)
+    end
+
+    # @param provider [Symbol, String, nil] single provider for per-session links
+    # @param providers [Array<Symbol>] providers included in the hash
+    # @return [Hash, Array<String>] links by provider, or one link per session for a named provider
+    def calendar_urls(provider = nil, providers: URL_PROVIDERS)
       validate!
+      unless provider
+        return providers.to_h do |key|
+          [key, multi_day_sessions.any? ? calendar_urls(key) : calendar_url(key)]
+        end
+      end
+      return [calendar_url(provider)] if multi_day_sessions.empty?
+
+      multi_day_sessions.map do |session|
+        dup.update_attributes(multi_day_sessions: [], start_time: session[:start_time],
+                              end_time: session[:end_time]).calendar_url(provider)
+      end
+    end
+
+    # @param method [Symbol, String, nil] optional scheduling method
+    # @param filename [String] attachment name to sanitize
+    # @return [Attachment] content and matching MIME metadata
+    def calendar_attachment(method: nil, filename: "meeting.ics")
+      headers = Providers::IcsDownload.headers(filename, method: method)
+      Attachment.new(Providers::IcsDownload.sanitize_filename(filename), headers.fetch("Content-Type"),
+                     to_ics(method: method), headers)
+    end
+
+    # @return [Array<Date>] start and exclusive end dates
+    def date_range
+      first = start_date || start_time&.to_date || Date.today
+      last = end_date || end_time&.to_date
+      [first, last && last != first ? last : first + 1]
+    end
+
+    def normalized_rule
+      raise InvalidRecurrenceError, "Choose recurrence or rrule" if recurrence && rrule
+      raw = recurrence ? Recurrence.build(recurrence) : rrule
+      Recurrence.normalize(raw, all_day) if raw
+    end
+
+    def session_uid(index)
+      multi_day_sessions.fetch(index)[:uid] || "#{uid}-session-#{index + 1}"
+    end
+
+    # @return [Array<String>] first validation failure, if any
+    def validation_errors
+      validate!
+      []
+    rescue ValidationError => error
+      [error.message]
+    end
+
+    def valid?
+      validation_errors.empty?
     end
 
     private
@@ -208,7 +272,7 @@ module CalInvite
       key = provider.to_s.to_sym
       key = PROVIDER_ALIASES.fetch(key, key)
       unless CalInvite::Providers::SUPPORTED_PROVIDERS.include?(key)
-        raise ArgumentError,
+        raise UnsupportedProviderError,
               "Unsupported provider #{provider.inspect}; supported: #{CalInvite::Providers::SUPPORTED_PROVIDERS.join(', ')}"
       end
 
@@ -225,56 +289,115 @@ module CalInvite
       string.split('_').map(&:capitalize).join
     end
 
-    # Validates the event attributes.
-    #
-    # @raise [ArgumentError] If required attributes are missing or invalid
+    public
+
+    # @raise [ValidationError] when event fields cannot be serialized safely
     def validate!
-      raise ArgumentError, "Title is required" if title.nil? || title.strip.empty?
-
-      unless all_day
-        raise ArgumentError, "Start time is required for non-all-day events" if start_time.nil?
-        raise ArgumentError, "End time is required for non-all-day events" if end_time.nil?
+      raise ValidationError, "Title is required" unless title.is_a?(String) && !title.empty?
+      [title, description, location, calendar_name, notes].compact.each { |v| Validation.text(v, "TEXT", multiline: true) }
+      raise ValidationError, "Title is required" if title.strip.empty?
+      unless timezone.is_a?(String) && timezone.valid_encoding? && timezone.ascii_only? && IcalTimezone.valid?(timezone)
+        raise InvalidTimezoneError, "Unknown timezone #{timezone.inspect}: use UTC or an IANA identifier"
       end
-
-      validate_time_order!(start_time, end_time, "End time")
-      multi_day_sessions.each_with_index do |session, index|
-        label = "Session #{index + 1}"
-        raise ArgumentError, "#{label} requires start_time and end_time" unless session[:start_time] && session[:end_time]
-
-        validate_time_order!(session[:start_time], session[:end_time], "#{label} end_time")
+      [all_day, busy, show_attendees, allow_counter].each do |flag|
+        raise ValidationError, "Expected boolean" unless [true, false].include?(flag)
       end
-
-      unless CalInvite::IcalTimezone.valid?(timezone)
-        raise ArgumentError, "Unknown timezone #{timezone.inspect}: use 'UTC' or an IANA identifier such as 'America/New_York'"
+      [url, organizer, geo, conference, rrule, recurrence, importance, status].each do |value|
+        raise ValidationError, "Expected a value or nil" if value == false
       end
+      Validation.uid(uid)
+      Validation.url(url) if url
+      Validation.integer(sequence, "sequence")
+      validate_dates!
+      normalized_rule
+      validate_options!
+      true
+    rescue EncodingError, ArgumentError => error
+      raise if error.is_a?(ValidationError)
+      raise ValidationError, error.message
     end
 
-    # Assigns attributes through their setters. Checks every key first, so an
-    # unknown key (e.g. a typo like `locaton:`) raises before anything changes
-    # instead of being silently dropped.
-    #
-    # @param attributes [Hash] Attribute names (symbols or strings) to values
-    # @raise [ArgumentError] If any key isn't an Event attribute
-    # @return [void]
+    private
+
+    def validate_dates!
+      raise ValidationError, "Invalid sessions" unless multi_day_sessions.is_a?(Array) && multi_day_sessions.size <= 1000
+      if all_day
+        raise ValidationError, "All-day sessions are ambiguous" if multi_day_sessions.any?
+        raise ValidationError, "Choose dates or times" if (start_date || end_date) && (@start_time || @end_time)
+        [start_date, end_date].compact.each { |d| raise ValidationError, "Expected Date" unless d.instance_of?(Date) }
+        [@start_time, @end_time].compact.each { |d| raise ValidationError, "Expected date or time" unless d.respond_to?(:to_date) }
+        validate_time_order!(*date_range, "End date")
+      else
+        raise ValidationError, "Dates require all_day" if start_date || end_date
+        ids = multi_day_sessions.each_with_index.map do |session, index|
+          label = "Session #{index + 1}"
+          unless session.is_a?(Hash) && session[:start_time] && session[:end_time]
+            raise ValidationError, "#{label} requires start_time and end_time"
+          end
+          validate_time_order!(session[:start_time], session[:end_time], "#{label} end_time")
+          Validation.uid(session_uid(index))
+        end
+        raise ValidationError, "Duplicate session UID" if ids.uniq.size != ids.size
+        raise ValidationError, "Start time is required for non-all-day events" unless start_time
+        raise ValidationError, "End time is required for non-all-day events" unless end_time
+        validate_time_order!(start_time, end_time, "End time")
+      end
+      [exception_dates, additional_dates, [recurrence_id].compact].compact.each do |dates|
+        unless dates.is_a?(Array) && dates.size <= 1000 && dates.all? { |d| all_day ? d.instance_of?(Date) : d.is_a?(Time) }
+          raise InvalidRecurrenceError, "Occurrence types must match DTSTART"
+        end
+      end
+      raise InvalidRecurrenceError, "Overrides cannot define a series" if recurrence_id && (rrule || recurrence || additional_dates || exception_dates)
+    end
+
+    def validate_options!
+      [attendees, reminders, attachments, categories].compact.each do |items|
+        raise ValidationError, "Expected an array of at most 1000 entries" unless items.is_a?(Array) && items.size <= 1000
+      end
+      Array(categories).each { |v| Validation.text(v, "category", multiline: true) }
+      Array(attachments).each do |entry|
+        item = Validation.options(entry, %i[url content_type])
+        Validation.url(item[:url])
+        if item[:content_type] && !item[:content_type].to_s.match?(%r{\A[\w.+-]+/[\w.+-]+\z})
+          raise ValidationError, "Invalid attachment type"
+        end
+      end
+      if conference
+        details = Validation.options(conference, %i[url label features])
+        Validation.url(details[:url])
+        Validation.text(details[:label], "label", multiline: true) if details[:label]
+        features = Array(details[:features]).map { |v| v.to_s.upcase }
+        raise ValidationError, "Invalid conference feature" unless (features - %w[AUDIO VIDEO CHAT FEED MODERATOR PHONE SCREEN]).empty?
+      end
+      Array(reminders).each do |item|
+        options = item.is_a?(Hash) ? Validation.options(item, %i[minutes_before description]) : { minutes_before: item }
+        Validation.integer(options[:minutes_before], "reminder")
+        Validation.text(options[:description], "alarm", multiline: true) if options[:description]
+      end
+      raise ValidationError, "Invalid status" if status && !%w[confirmed tentative cancelled].include?(status.to_s)
+      raise ValidationError, "Invalid visibility" unless %w[public private confidential].include?(visibility.to_s.downcase)
+      raise ValidationError, "Invalid importance" if importance && !%w[low normal high].include?(importance.to_s)
+      Validation.coordinates(geo) if geo
+      Array(attendees).each { |person| Validation.person(person, "ATTENDEE") }
+      Validation.person(organizer, "ORGANIZER") if organizer
+    end
+
     def assign_attributes(attributes)
-      unknown = attributes.keys.reject { |key| respond_to?("#{key}=") }
-      raise ArgumentError, "Unknown attribute(s): #{unknown.join(', ')}" if unknown.any?
-
-      attributes.each { |key, value| send("#{key}=", value) }
+      Validation.options(attributes, ATTRIBUTES + %i[start_time end_time]).each do |key, value|
+        if key == :multi_day_sessions && value.is_a?(Array)
+          raise ValidationError, "Too many sessions" if value.size > 1000
+          value = value.map { |session| Validation.options(session, %i[start_time end_time uid]) }
+        end
+        public_send("#{key}=", value)
+      end
     end
 
-    # Raises unless the end comes after the start. RFC 5545 requires DTEND to be
-    # later than DTSTART; all-day events may start and end on the same date.
-    #
-    # @param start_at [Time, Date, nil] The start
-    # @param end_at [Time, Date, nil] The end
-    # @param label [String] What to call the end in the error message
-    # @raise [ArgumentError] If the end is before (or, for timed events, equal to) the start
-    def validate_time_order!(start_at, end_at, label)
-      return unless start_at && end_at
-      return if end_at > start_at || (all_day && end_at == start_at)
-
-      raise ArgumentError, "#{label} must be after start time"
+    def validate_time_order!(first, last, label)
+      unless all_day || (first.is_a?(Time) && last.is_a?(Time))
+        raise ValidationError, "Expected Time values"
+      end
+      ordered = all_day ? last > first : last.to_i > first.to_i
+      raise ValidationError, "#{label} must be after start time" unless ordered
     end
   end
 end

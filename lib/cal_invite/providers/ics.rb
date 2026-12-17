@@ -42,35 +42,67 @@ module CalInvite
       # Generates the complete ICS calendar content with proper calendar properties.
       # Handles all event types: all-day, regular, and multi-day sessions.
       #
+      # @param events [Array<Event>] events to serialize
+      # @param name [String, nil] optional calendar name
       # @return [String] The complete ICS calendar content in iCalendar format
-      def generate
+      def generate(events: [event], name: event.calendar_name)
+        events.each(&:validate!)
+        Validation.text(name, "calendar name", multiline: true) if name
         calendar_lines = [
           "BEGIN:VCALENDAR",
           "VERSION:2.0",
           "PRODID:-//CalInvite//EN",
-          "CALSCALE:GREGORIAN",
-          "METHOD:#{method_value}"
+          "CALSCALE:GREGORIAN"
         ]
+        calendar_lines << "METHOD:#{method_value}" if method
 
-        calendar_lines << "X-WR-CALNAME:#{escape_text(event.calendar_name)}" if event.calendar_name
-
-        unless event.all_day
-          calendar_lines.concat(vtimezone_lines || [])
+        calendar_lines << "X-WR-CALNAME:#{escape_text(name)}" if name
+        events.reject(&:all_day).group_by(&:timezone).each do |zone, grouped|
+          calendar_lines.concat(IcalTimezone.vtimezone_lines(zone, grouped)) unless IcalTimezone.utc?(zone)
         end
 
-        if event.all_day
-          calendar_lines.concat(generate_all_day_event)
-        elsif event.multi_day_sessions.any?
-          event.multi_day_sessions.each do |session|
-            calendar_lines.concat(generate_vevent(session[:start_time], session[:end_time]))
+        identities = {}
+        remaining_bytes = 16 * 1024 * 1024
+        events.each do |item|
+          provider = self.class.new(item, method: method)
+          provider.components do |uid, lines|
+            remaining_bytes -= lines.sum(&:bytesize)
+            raise ValidationError, "Calendar exceeds 16 MiB" if remaining_bytes.negative?
+            key = [uid, item.recurrence_id]
+            raise ValidationError, "Duplicate calendar event" if identities.key?(key)
+            identities[key] = true
+            calendar_lines.concat(lines)
           end
-        else
-          calendar_lines.concat(generate_vevent(event.start_time, event.end_time))
         end
 
         calendar_lines << "END:VCALENDAR"
         ensure_single_line_values!(calendar_lines)
         calendar_lines.map { |line| fold_line(line) }.join("\r\n") + "\r\n"
+      end
+
+      protected
+
+      def components
+        if method
+          raise ValidationError, "Scheduling requires an organizer" unless event.organizer
+          raise ValidationError, "Scheduling requires visible attendees" if method != :publish && attendees_list.empty?
+          if %i[reply counter decline_counter].include?(method) && attendees_list.size != 1
+            raise ValidationError, "Expected one responding attendee"
+          end
+          if method != :publish && event.status && (event.status.to_s == "cancelled") != (method == :cancel)
+            raise ValidationError, "Conflicting method and status"
+          end
+        end
+        if event.all_day
+          yield event.uid, generate_all_day_event
+        elsif event.multi_day_sessions.any?
+          event.multi_day_sessions.each_with_index do |session, index|
+            uid = event.session_uid(index)
+            yield uid, generate_vevent(session[:start_time], session[:end_time], uid)
+          end
+        else
+          yield event.uid, generate_vevent(event.start_time, event.end_time, event.uid)
+        end
       end
 
       private
@@ -115,11 +147,10 @@ module CalInvite
       #
       # @return [Array<String>] Array of iCalendar format lines for the all-day event
       def generate_all_day_event
-        start_date = event.start_time || Time.now
-        end_date = event.end_time || (start_date + 86400)
+        start_date, end_date = event.date_range
         vevent = [
           "BEGIN:VEVENT",
-          "UID:#{event.uid}",
+          "UID:#{escape_text(event.uid)}",
           "DTSTAMP:#{format_timestamp(Time.now.utc)}",
           "DTSTART;VALUE=DATE:#{format_date(start_date)}",
           "DTEND;VALUE=DATE:#{format_date(end_date)}",
@@ -134,11 +165,12 @@ module CalInvite
       #
       # @param start_time [Time] The event start time
       # @param end_time [Time] The event end time
+      # @param uid [String] stable session or event identifier
       # @return [Array<String>] Array of iCalendar format lines for the event
-      def generate_vevent(start_time, end_time)
+      def generate_vevent(start_time, end_time, uid)
         vevent = [
           "BEGIN:VEVENT",
-          "UID:#{event.uid}",
+          "UID:#{escape_text(uid)}",
           "DTSTAMP:#{format_timestamp(Time.now.utc)}",
           date_time_line("DTSTART", start_time),
           date_time_line("DTEND", end_time),
@@ -156,10 +188,28 @@ module CalInvite
       # @param vevent [Array<String>] The current event lines array
       # @return [void]
       def add_optional_fields(vevent)
-        description_parts = []
-        description_parts << format_description if format_description
-        if description_parts.any?
-          vevent << "DESCRIPTION:#{escape_text(description_parts.join('\n\n'))}"
+        vevent << "DESCRIPTION:#{escape_text(format_description)}" unless format_description.empty?
+        if event.categories&.any?
+          vevent << "CATEGORIES:#{event.categories.map { |v| escape_text(v) }.join(',')}"
+        end
+        Array(event.attachments).each do |attachment|
+          item = attachment.transform_keys(&:to_sym)
+          type = ";FMTTYPE=#{item[:content_type]}" if item[:content_type]
+          vevent << "ATTACH#{type}:#{item.fetch(:url)}"
+        end
+        if event.conference
+          info = event.conference.transform_keys(&:to_sym)
+          features = Array(info[:features]).map { |v| v.to_s.upcase }
+          params = +"VALUE=URI"
+          params << ";FEATURE=#{features.join(',')}" if features.any?
+          params << ";LABEL=#{quoted_param(info[:label])}" if info[:label]
+          vevent << "CONFERENCE;#{params}:#{info.fetch(:url)}"
+        end
+        { "EXDATE" => event.exception_dates, "RDATE" => event.additional_dates,
+          "RECURRENCE-ID" => [event.recurrence_id].compact }.each do |property, dates|
+          Array(dates).each do |date|
+            vevent << (event.all_day ? "#{property};VALUE=DATE:#{format_date(date)}" : date_time_line(property, date))
+          end
         end
 
         if location = format_location
@@ -171,23 +221,24 @@ module CalInvite
           vevent << "URL:#{url}"
         end
 
-        vevent << geo_line if geo_line
+        vevent << geo_line if event.geo
 
         if organizer = organizer_line
           vevent << organizer
         end
 
-        attendees_list.each { |attendee| vevent << attendee_line(attendee) }
+        attendees_list.each { |attendee| vevent << attendee_line(attendee) } unless method == :publish
 
-        vevent << rrule_line if rrule_line
+        rule = rrule_line
+        vevent << rule if rule
         vevent << sequence_line
-        vevent << status_line
+        vevent << status_line unless %i[reply counter decline_counter].include?(method)
         vevent << transp_line
         vevent << busystatus_line
         vevent << class_line
         vevent.concat(importance_lines)
         vevent << disallow_counter_line if disallow_counter_line
-        vevent.concat(valarm_lines)
+        vevent.concat(valarm_lines) if method.nil? || %i[publish request].include?(method)
       end
 
       # Formats a time object as an UTC timestamp in iCalendar format.
@@ -195,7 +246,7 @@ module CalInvite
       # @param time [Time] The time to format
       # @return [String] The formatted UTC timestamp (YYYYMMDDTHHmmSSZ)
       def format_timestamp(time)
-        time.utc.strftime("%Y%m%dT%H%M%SZ")
+        time.getutc.strftime("%Y%m%dT%H%M%SZ")
       end
 
       # Formats a time object as a date string in iCalendar format.

@@ -222,15 +222,15 @@ module CalInvite
     end
 
     def test_organizer_accepts_email_string_or_hash
-      build = ->(organizer) { Event.new(title: "Sync", start_time: @start_time, end_time: @end_time, organizer: organizer) }
+      build = ->(organizer) { Event.new(title: "Sync", start_time: @start_time, end_time: @end_time, organizer: organizer, attendees: ["a@example.com"], show_attendees: true) }
       organizer_line = ->(organizer) { build.call(organizer).generate_calendar_url(:ics, method: :request)[/^ORGANIZER.*$/]&.chomp }
 
       assert_equal "ORGANIZER:mailto:org@example.com", organizer_line.call("org@example.com")
       assert_equal "ORGANIZER:mailto:org@example.com", organizer_line.call({ email: "org@example.com" })
       assert_equal 'ORGANIZER;CN="Org":mailto:org@example.com', organizer_line.call({ email: "org@example.com", name: "Org" })
       assert_equal 'ORGANIZER;CN="Org":mailto:org@example.com', organizer_line.call({ "email" => "org@example.com", "name" => "Org" })
-      assert_nil organizer_line.call("")
-      assert_nil organizer_line.call({ name: "No email" })
+      assert_raises(ValidationError) { organizer_line.call("") }
+      assert_raises(ValidationError) { organizer_line.call({ name: "No email" }) }
     end
 
     def test_ics_family_all_day_event_without_times
@@ -248,15 +248,8 @@ module CalInvite
       end
     end
 
-    def test_top_level_base_provider_is_a_deprecated_alias
-      deprecated, Warning[:deprecated] = Warning[:deprecated], true
-      alias_class = nil
-      _, stderr = capture_io { alias_class = Object.const_get(:BaseProvider) }
-
-      assert_same Providers::BaseProvider, alias_class
-      assert_match(/constant ::BaseProvider is deprecated/, stderr)
-    ensure
-      Warning[:deprecated] = deprecated
+    def test_no_global_provider_alias
+      refute Object.const_defined?(:BaseProvider, false)
     end
 
     def test_unsupported_provider_raises_a_clear_error

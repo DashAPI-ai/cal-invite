@@ -2,6 +2,12 @@
 
 This example application demonstrates how to use the [cal-invite](https://github.com/DashAPI-ai/cal-invite) gem to generate calendar invites across multiple platforms. The app shows different types of calendar events and how to integrate them with various calendar providers.
 
+## Access and delivery
+
+Use CalInvite 1.x. Calendar previews are public. Meeting management and test mail require HTTP Basic authentication over HTTPS or localhost. Set `CAL_INVITE_ADMIN_PASSWORD` to a strong secret and sign in as `admin`. Without a password these endpoints return 403. Set `CAL_INVITE_ORGANIZER` to an address you control before enabling delivery. The demo defaults to organizer@example.com.
+
+Each invite includes only its recipient. Administrative downloads include the full guest list. Revisions use a lock and sequence check. Workers skip obsolete messages. No inbound reply endpoint is exposed. For multi-user deployments replace the single administrator with application authentication and record-level authorization.
+
 ## Installation
 
 1. Clone this repository

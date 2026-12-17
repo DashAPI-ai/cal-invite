@@ -14,38 +14,53 @@ class Meeting < ApplicationRecord
 
   # Builds the CalInvite::Event for this meeting's *current* state, reusing
   # the persisted uid/sequence so mail clients tie it back to prior sends.
-  def to_cal_event
+  def to_cal_event(recipients: meeting_attendees)
     CalInvite::Event.new(
       title: title,
       start_time: start_time.utc,
       end_time: end_time.utc,
       location: location,
-      url: video_url,
+      url: video_url.presence,
       description: description,
       timezone: timezone,
       organizer: { name: organizer_name, email: organizer_email },
-      attendees: meeting_attendees.map { |a| { email: a.email, name: a.name, partstat: a.partstat.to_sym } },
+      attendees: recipients.map { |a| { email: a.email, name: a.name, partstat: a.partstat.to_sym } },
       show_attendees: true,
       uid: uid,
       sequence: sequence
     )
   end
 
-  # Call before resending a :request for a changed meeting, or before a :cancel.
-  # RFC 5545 requires SEQUENCE to strictly increase for clients to treat the
-  # new message as superseding the last one.
-  def bump_sequence!
-    # touch: true also bumps updated_at, which the cached .ics download is keyed
-    # on (MeetingsController#show); increment! alone leaves it unchanged.
-    increment!(:sequence, touch: true)
+  validate :valid_calendar
+
+  def revise!(attributes, expected: sequence)
+    with_lock do
+      raise ActiveRecord::RecordInvalid.new(self) if status == "cancelled" || sequence.to_s != expected.to_s
+      update!(attributes.to_h.merge(sequence: sequence + 1))
+    end
   end
 
-  def cancel!
-    bump_sequence!
-    update!(status: "cancelled")
+  def cancel!(expected: sequence)
+    revise!({ status: "cancelled" }, expected: expected)
+  end
+
+  def queue_invitations
+    revision = sequence
+    ActiveRecord.after_all_transactions_commit do
+      meeting_attendees.each do |recipient|
+        MeetingMailer.invite(recipient, revision).deliver_later
+      end
+    end
   end
 
   private
+
+  def valid_calendar
+    return unless start_time && end_time
+    to_cal_event
+  rescue CalInvite::ValidationError => error
+    errors.add(:base, error.message)
+  end
 
   def assign_uid
     self.uid ||= "#{SecureRandom.uuid}@cal-invite-example"

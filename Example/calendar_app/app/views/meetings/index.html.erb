@@ -10,7 +10,7 @@
     Reschedule/Cancel resend the invite using the same persisted
     <code class="px-1 py-0.5 rounded bg-slate-100 text-sm">uid</code> with an incremented
     <code class="px-1 py-0.5 rounded bg-slate-100 text-sm">sequence</code> — see
-    <code class="px-1 py-0.5 rounded bg-slate-100 text-sm">Meeting#bump_sequence!</code>.
+    <code class="px-1 py-0.5 rounded bg-slate-100 text-sm">Meeting#revise!</code>.
     "Download .ics" is served from <code class="px-1 py-0.5 rounded bg-slate-100 text-sm">Rails.cache</code>
     with an ETag, so repeat downloads of an unchanged meeting get a 304; see
     <code class="px-1 py-0.5 rounded bg-slate-100 text-sm">MeetingsController#show</code> and CACHING.md.
@@ -40,10 +40,10 @@
           <% unless meeting.status == "cancelled" %>
               <%= button_to "Reschedule +1h", reschedule_meeting_path(meeting),
                   method: :patch,
-                  params: { meeting: { start_time: meeting.start_time + 1.hour, end_time: meeting.end_time + 1.hour } },
+                  params: { sequence: meeting.sequence, meeting: { start_time: meeting.start_time + 1.hour, end_time: meeting.end_time + 1.hour } },
                   class: "text-sm rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-50" %>
               <%= button_to "Cancel", cancel_meeting_path(meeting),
-                  method: :post,
+                  method: :post, params: { sequence: meeting.sequence },
                   class: "text-sm rounded-md border border-red-300 text-red-700 px-3 py-1.5 hover:bg-red-50" %>
           <% end %>
           </div>

@@ -30,9 +30,9 @@ All attributes are set via `CalInvite::Event.new(attributes)` or `event.update_a
 | `description`          | `String`        | no                                     | `nil`   | Plain text; combined with `notes` in provider output. |
 | `location`             | `String`        | no                                     | `nil`   | Physical location only. Kept separate from `url` so each provider formats it correctly. |
 | `url`                  | `String`        | no                                     | `nil`   | Virtual meeting link (Zoom, Meet, Teams, etc). Kept separate from `location`. |
-| `attendees`            | `Array<String, Hash>` | no                               | `nil`   | Email strings, or `{ email:, name:, partstat:, rsvp: }` hashes for a display name (`CN=`), a specific RSVP status, and/or an explicit `RSVP=` override. Only emitted if `show_attendees` is `true`. `partstat` is one of `:accepted`, `:declined`, `:tentative`, `:needs_action` (default), `:delegated`. `rsvp:` defaults to `true` for `:request`/`:cancel`/`:publish` and `false` for `:reply`/`:counter`/`:decline_counter`; set it explicitly to override (e.g. `rsvp: false` on an already-`:accepted` attendee in a registration-confirmation invite — see [Replicating a ticketing-platform confirmation email](#replicating-a-ticketing-platform-confirmation-email)). |
+| `attendees`            | `Array<String, Hash>` | no                               | `nil`   | Email strings, or `{ email:, name:, partstat:, rsvp: }` hashes for a display name (`CN=`), a specific RSVP status, and/or an explicit `RSVP=` override. Only emitted if `show_attendees` is `true`. `partstat` is one of `:accepted`, `:declined`, `:tentative`, `:needs_action` (default), `:delegated`. `rsvp:` defaults to true only for requests. Set it to false to suppress the prompt (e.g. `rsvp: false` on an already-`:accepted` attendee in a registration-confirmation invite — see [Replicating a ticketing-platform confirmation email](#replicating-a-ticketing-platform-confirmation-email)). |
 | `show_attendees`       | `Boolean`       | no                                     | `false` | Gate for including `attendees` in generated output. |
-| `organizer`             | `String`/`Hash` | no, but required for `method: :request` | `nil`   | `"jane@example.com"` or `{ name: "Jane Doe", email: "jane@example.com" }`. `name` is optional. See [Email meeting invites](#email-meeting-invites-rsvp-capable). |
+| `organizer`             | `String`/`Hash` | required for scheduling methods | `nil`   | `"jane@example.com"` or `{ name: "Jane Doe", email: "jane@example.com" }`. `name` is optional. See [Email meeting invites](#email-meeting-invites-rsvp-capable). |
 | `timezone`             | `String`        | no                                     | `CalInvite.configuration.timezone` (`'UTC'`) | Controls display/formatting only — does not affect how `start_time`/`end_time` are interpreted. Must be `'UTC'` or an IANA identifier (e.g. `'America/New_York'`), which produces a correctly converted `DTSTART;TZID=...` plus a full `VTIMEZONE` block; anything else raises `ArgumentError`. See [Timezones and VTIMEZONE](#timezones-and-vtimezone). |
 | `notes`                | `String`        | no                                     | `nil`   | Appended to the description. |
 | `all_day`              | `Boolean`       | no                                     | `false` | When `true`, `start_time`/`end_time` validation is skipped. |
@@ -71,6 +71,44 @@ event = CalInvite::Event.new(
 )
 ```
 
+## Provider capabilities
+
+| Feature | Google | Outlook and Office 365 | Yahoo | ICS and iCal |
+|---|---|---|---|---|
+| All-day dates, location and meeting URL | Yes | Yes | Yes | Yes |
+| Visible attendees and busy flag | Yes | Yes | No | Yes |
+| Recurrence rule | Yes | No | No | Yes |
+| Exclusions, extra dates and overrides | No | No | No | Yes |
+| Roles, alarms, status, categories and attachments | No | No | No | Yes |
+| Multiple sessions | Separate links | Separate links | Separate links | One file |
+| Scheduling messages and conference metadata | No | No | No | Yes |
+
+Call `CalInvite.supported_providers` and `CalInvite.supports?(:ics, :roles)` for serialization support. Provider UIs can ignore fields. `calendar_url(:google)` returns one link. `calendar_urls(:google)` returns an array with one link per session. `calendar_urls(providers: [:google, :yahoo])` returns a hash keyed by provider, with string values for ordinary events and arrays for sessions. Omit `providers:` for all web providers. Use `to_ics` or `calendar_attachment(method: :request)` for files and email. Attachment fields are `filename`, `content`, `content_type` and `headers`.
+
+## Additional event fields in 1.0
+
+| Option | Example and behavior |
+|---|---|
+| `start_date`, `end_date` | Use Date values with `all_day: true` instead of times. The end is exclusive. Equal dates or an omitted end give one day. |
+| `recurrence` | `{ frequency: :weekly, interval: 2, days: [:monday], count: 5 }`. Use `until:` with a UTC Time or all-day Date instead of count. Days accept weekday names or codes such as `"-1FR"`. `months`, `month_days` and `positions` accept lists. Use either recurrence or rrule. |
+| `exception_dates`, `additional_dates` | Arrays of UTC Time values or all-day Dates for EXDATE and RDATE. |
+| `recurrence_id` | Original occurrence time or date for a replacement with the same UID. Add both events to a Calendar. |
+| `multi_day_sessions` | Each entry accepts `uid:`. Otherwise IDs derive from parent UID and one-based position. Persist explicit IDs for reorderable sessions. |
+| `status` | `:confirmed`, `:tentative` or `:cancelled`. A cancellation always emits cancelled status. |
+| `attendees` | Hash entries accept `role:` (required, optional, chair, non_participant) and `cutype:` (individual, group, resource, room, unknown). |
+| `categories` | Array of plain text labels. |
+| `attachments` | Array of hashes such as `{ url: "https://example.org/a.pdf", content_type: "application/pdf" }`. URI only. |
+| `conference` | `{ url: "https://example.org/join", label: "Join", features: [:audio, :video] }`. Provides a URL fallback when `url` is absent. |
+| `reminders` | Integer minutes or hashes such as `{ minutes_before: 5, description: "Join" }`. Display alarms only. |
+
+Use `CalInvite::Calendar.new(name: "Schedule").add_event(event).to_ics` for collections. Add independent events with distinct UIDs. Empty calendars and repeated UID and recurrence ID pairs raise errors.
+
+### Input limits and error handling
+
+Send plain ASCII mailboxes individually. Use the separate name field for UTF-8 display names. URLs must be absolute HTTP(S) links without credentials. Each text field is limited to 1 MiB and each list of attendees, sessions, alarms, categories, attachments or recurrence dates to 1,000 entries. Rules are limited to 8 KiB. Set smaller request and response budgets in public applications. Do not put confidential data in provider URLs.
+
+`CalInvite::ValidationError` inherits ArgumentError. Subclasses include `InvalidMethodError`, `InvalidTimezoneError`, `InvalidRecurrenceError` and `UnsupportedProviderError`. Constructors validate immediately. `update_attributes` checks a candidate before assignment. After individual writes, `valid?` and `validation_errors` report field validity and the first error. Method-specific checks run when serializing.
+
 ## Providers
 
 Pass one of these symbols to `generate_calendar_url`:
@@ -81,8 +119,8 @@ Pass one of these symbols to `generate_calendar_url`:
 | `:outlook`  | Outlook (outlook.live.com) URL   | Honors `attendees`/`show_attendees` (`to=`), `busy` (`freebusy=`). |
 | `:office365`| Outlook 365 URL                 | Honors `attendees`/`show_attendees` (`to=`), `busy` (`freebusy=`). |
 | `:yahoo`    | Yahoo Calendar URL              | |
-| `:ical`     | `.ics` content (`METHOD:PUBLISH` or `:REQUEST`) | Apple iCal / any iCalendar-compatible app |
-| `:ics`      | `.ics` content (`METHOD:PUBLISH` or `:REQUEST`) | Generic RFC 5545 file |
+| `:ical`     | `.ics` content (optional scheduling method) | Apple iCal / any iCalendar-compatible app |
+| `:ics`      | `.ics` content (optional scheduling method) | Generic RFC 5545 file |
 
 `CalInvite::Providers::SUPPORTED_PROVIDERS` holds the full list programmatically.
 
@@ -91,13 +129,13 @@ Pass one of these symbols to `generate_calendar_url`:
 ## `generate_calendar_url`
 
 ```ruby
-event.generate_calendar_url(provider, method: :publish)
+event.generate_calendar_url(provider, method: nil)
 ```
 
 | Param     | Type     | Default    | Notes |
 |-----------|----------|------------|-------|
 | `provider`| `Symbol` | required   | One of the provider symbols above (a String also works). Anything else raises `ArgumentError` listing the supported providers. `:ics_content` is accepted as a legacy alias of `:ics`. |
-| `method`  | `Symbol` | `:publish` | `:publish`, `:request`, `:cancel`, `:reply`, `:counter`, or `:decline_counter`. Only honored by `:ics`/`:ical` — ignored by URL-based providers. `:request` requires `organizer` to be set on the event; see below. `:cancel` requires reusing the original `uid` — see [Updating and cancelling invites](#updating-and-cancelling-invites). `:reply`/`:counter`/`:decline_counter` omit `RSVP=TRUE` on `ATTENDEE` lines — see [Attendee RSVP status and METHOD:REPLY](#attendee-rsvp-status-and-methodreply) and [Attendee-proposed reschedules (COUNTER)](#attendee-proposed-reschedules-counter). Note: `:decline_counter` renders as `METHOD:DECLINECOUNTER` (one word, per RFC 5545). |
+| `method`  | `Symbol, String` | `nil` | `:publish`, `:request`, `:cancel`, `:reply`, `:counter`, or `:decline_counter`. Only honored by `:ics`/`:ical` — ignored by URL-based providers. `:request` requires `organizer` to be set on the event; see below. `:cancel` requires reusing the original `uid` — see [Updating and cancelling invites](#updating-and-cancelling-invites). `:reply`/`:counter`/`:decline_counter` omit `RSVP=TRUE` on `ATTENDEE` lines — see [Attendee RSVP status and METHOD:REPLY](#attendee-rsvp-status-and-methodreply) and [Attendee-proposed reschedules (COUNTER)](#attendee-proposed-reschedules-counter). Note: `:decline_counter` renders as `METHOD:DECLINECOUNTER` (one word, per RFC 5545). |
 
 Output is generated fresh on every call. CalInvite doesn't cache anything: building the output takes microseconds, and a cached `.ics` would keep a stale `DTSTAMP`. If you want caching anyway, do it in your app, keyed on whatever identifies the content and changes with it (more examples, including HTTP caching, in [CACHING.md](CACHING.md)):
 
@@ -113,16 +151,16 @@ Two ways to get raw `.ics` content:
 
 ```ruby
 # Via Event (goes through validation)
-content = event.generate_calendar_url(:ics, method: :publish)
+content = event.generate_calendar_url(:ics, method: nil)
 
-# Directly via the provider (skips Event#validate!)
-content = CalInvite::Providers::Ics.new(event, method: :publish).generate
+# Directly via the provider (also validates the event)
+content = CalInvite::Providers::Ics.new(event, method: nil).generate
 ```
 
 To serve it as a downloadable file, use `IcsDownload`:
 
 ```ruby
-result = CalInvite::Providers::IcsDownload.wrap_for_download(content, event.title, method: :publish)
+result = CalInvite::Providers::IcsDownload.wrap_for_download(content, event.title, method: nil)
 # => { content: "BEGIN:VCALENDAR...", headers: { "Content-Type" => "text/calendar; charset=UTF-8", "Content-Disposition" => "attachment; filename=..." } }
 
 send_data(result[:content], filename: "invite.ics", type: result[:headers]["Content-Type"], disposition: "attachment")
@@ -131,7 +169,7 @@ send_data(result[:content], filename: "invite.ics", type: result[:headers]["Cont
 Or build headers directly:
 
 ```ruby
-CalInvite::Providers::IcsDownload.headers("invite.ics", method: :publish)
+CalInvite::Providers::IcsDownload.headers("invite.ics", method: nil)
 # => { "Content-Type" => "text/calendar; charset=UTF-8", "Content-Disposition" => "attachment; filename=invite.ics" }
 ```
 
@@ -176,7 +214,7 @@ attachments["team-meeting.ics"] = {
 }
 ```
 
-Omit `method:` (or pass `method: :publish`) for a plain downloadable calendar file with no RSVP semantics.
+Omit `method:` for a plain downloadable calendar file with no RSVP semantics.
 
 ## Replicating a ticketing-platform confirmation email
 
@@ -277,7 +315,8 @@ event = CalInvite::Event.new(
   title: "Team Meeting",
   start_time: Time.current.utc,
   end_time: Time.current.utc + 1.hour,
-  organizer: { name: "Jane Doe", email: "jane@example.com" }
+  organizer: { name: "Jane Doe", email: "jane@example.com" },
+  attendees: ["bob@example.com"], show_attendees: true
 )
 event.uid        # => e.g. "1786300000-abcdef0123456789@cal-invite" — persist this
 original_content = event.generate_calendar_url(:ics, method: :request)
@@ -288,7 +327,8 @@ event = CalInvite::Event.new(
   start_time: Time.current.utc + 1.day,
   end_time: Time.current.utc + 1.day + 1.hour,
   organizer: { name: "Jane Doe", email: "jane@example.com" },
-  uid: "1786300000-abcdef0123456789@cal-invite",  # same as the original
+  attendees: ["bob@example.com"], show_attendees: true,
+  uid: event.uid,  # same as the original
   sequence: 1                                       # incremented
 )
 updated_content = event.generate_calendar_url(:ics, method: :request)
@@ -319,9 +359,7 @@ reply = event.generate_calendar_url(:ics, method: :reply)
 ```
 
 `partstat:` accepts `:accepted`, `:declined`, `:tentative`, `:needs_action`
-(default), or `:delegated`. `RSVP=TRUE` is omitted from `ATTENDEE` lines for
-`method: :reply`/`:counter`/`:decline_counter` (none of these are themselves
-requesting a further response); every other method sets it.
+(default), or `:delegated`. Only `:request` can emit `RSVP=TRUE`. Explicit `:publish` requires an organizer and omits attendees, as specified by RFC 5546. Other scheduling methods require an organizer and visible attendees. Supply one attendee for `:reply`, `:counter` or `:decline_counter`. Omit the method for ordinary file exports.
 
 If you don't pass `uid:` explicitly, `Event.new` generates one and memoizes it
 on that instance — repeated `generate_calendar_url` calls on the *same* `Event`
@@ -334,9 +372,7 @@ every subsequent `:request`/`:cancel` for that meeting.
 A working reference implementation of this whole pattern — a `Meeting` model
 persisting `uid`/`sequence`, and controller actions that send/reschedule/cancel
 — lives in [`Example/calendar_app`](Example/calendar_app): see
-`app/models/meeting.rb` and `app/controllers/meetings_controller.rb`. It
-depends on the attendee-hash/`uid`/`sequence` features documented here, which
-shipped in 0.2.0, so it runs against the published gem.
+`app/models/meeting.rb` and `app/controllers/meetings_controller.rb`. The demo requires CalInvite 1.x and administrator credentials.
 
 ## Tracking RSVPs: what the gem does and doesn't do
 
@@ -364,9 +400,7 @@ inbound-parse webhook (SendGrid Inbound Parse, Postmark Inbound, Mailgun
 Routes, AWS SES + SNS + Lambda) or by polling a real mailbox over IMAP. When
 a reply arrives, extract its `text/calendar; method=REPLY` part, read the
 `UID` (to find your stored event) and each `ATTENDEE`'s `PARTSTAT`, and update
-your own record. `Example/calendar_app/app/controllers/event_replies_controller.rb`
-is a worked (but simplified — regex-based, not a full iCalendar parser)
-example of this extraction.
+your own record. Authenticate the delivery and sender, verify the attendee and meeting revision, reject replays and parse folded data with a calendar parser. The demo exposes no inbound endpoint.
 
    **Caveat:** this only works reliably when the `ORGANIZER` address is a real
    mailbox or calendar account. A significant chunk of real-world clients
@@ -471,6 +505,7 @@ decline_event = CalInvite::Event.new(
   start_time: original_event.start_time,
   end_time: original_event.end_time,
   organizer: { name: "Jane Doe", email: "jane@example.com" },
+  attendees: ["bob@example.com"], show_attendees: true,
   uid: original_event.uid,
   sequence: original_event.sequence
 )
@@ -499,10 +534,7 @@ For any `timezone` other than `'UTC'` that's a recognized IANA/Olson identifier
 
 1. Convert `start_time`/`end_time` (always supplied in UTC) to that zone's local
    wall-clock time for the `DTSTART;TZID=...`/`DTEND;TZID=...` properties.
-2. Emit a full `VTIMEZONE` component with real `STANDARD`/`DAYLIGHT` observances
-   (offsets, names, and `RRULE`s) derived from the timezone's actual transition
-   rules via [TZInfo](https://github.com/tzinfo/tzinfo) — not just a bare `TZID`
-   line — as RFC 5545 requires.
+2. Emit a `VTIMEZONE` with the initial offset and explicit TZInfo transitions covering event and exception dates. UNTIL extends coverage through its end year. Rules without UNTIL, including count-only rules, receive ten additional years. Re-export longer series periodically and after timezone law changes. A timezone definition is limited to 200 years. Use UTC to distinguish repeated local times during the autumn clock change.
 
 `'UTC'` needs neither: `DTSTART`/`DTEND` are emitted directly as `Z`-suffixed UTC
 timestamps with no `VTIMEZONE` block, which every calendar client understands
@@ -519,14 +551,10 @@ the place instead (e.g. `'Europe/Paris'`), or `'UTC'`.
 ```ruby
 # config/initializers/cal_invite.rb
 CalInvite.configure do |config|
-  config.webhook_secret = ENV['CAL_INVITE_WEBHOOK_SECRET']
   config.timezone = 'UTC'
 end
 ```
 
 | Option              | Type                                   | Default        | Notes |
 |---------------------|-----------------------------------------|----------------|-------|
-| `webhook_secret`    | `String`                                | `nil`          | Reserved for webhook signature verification in consuming apps. |
 | `timezone`          | `String`                                | `'UTC'`        | Default `timezone` for events created without one; an explicit per-event `timezone:` wins. Validated like any event timezone, so an unknown value makes `Event.new` raise `ArgumentError`. |
-
-`cache_store`, `cache_prefix` and `cache_expires_in` are deprecated and have no effect. Setting one prints a warning, and they'll be removed in 0.4.0, so delete them from your initializer.

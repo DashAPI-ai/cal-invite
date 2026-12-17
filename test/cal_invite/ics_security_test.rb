@@ -42,7 +42,7 @@ module CalInvite
       ics = build_event(title: "Hi\rMETHOD:CANCEL").generate_calendar_url(:ics)
       assert_no_injection(ics)
       assert_includes content_lines(ics), "SUMMARY:Hi\\nMETHOD:CANCEL"
-      assert_equal 1, content_lines(ics).count { |l| l.start_with?("METHOD:") }
+      assert_equal 0, content_lines(ics).count { |l| l.start_with?("METHOD:") }
     end
 
     def test_escape_text_follows_rfc5545
@@ -96,7 +96,8 @@ module CalInvite
     end
 
     def test_ical_and_ics_content_share_the_guard
-      event = build_event(uid: "abc#{INJECTION}")
+      event = build_event
+      event.uid = "abc#{INJECTION}"
       assert_raises(ArgumentError) { event.generate_calendar_url(:ical) }
       assert_raises(ArgumentError) { Providers::IcsContent.new(event).generate }
     end
@@ -123,6 +124,39 @@ module CalInvite
     def test_sequence_must_be_an_integer
       assert_includes build_event(sequence: "3").generate_calendar_url(:ics), "SEQUENCE:3"
       assert_raises(ArgumentError) { build_event(sequence: "1;X").generate_calendar_url(:ics) }
+    end
+
+    def test_unsafe_header_methods_never_reach_mime_or_calendar
+      ["request#{INJECTION}", "publish;extra", "invalid"].each do |bad|
+        assert_raises(InvalidMethodError) { Providers::IcsDownload.headers("file.ics", method: bad) }
+        assert_raises(InvalidMethodError) { build_event.to_ics(method: bad) }
+      end
+    end
+
+    def test_new_properties_and_parameters
+      item = build_event(categories: ["x,y", INJECTION], conference: { url: "https://example.org",
+                         label: INJECTION, features: [:video] },
+                         attachments: [{ url: "https://example.org/a", content_type: "application/pdf" }],
+                         reminders: [{ minutes_before: 2, description: INJECTION }])
+      ics = item.to_ics
+      assert_no_injection(ics)
+      assert_includes ics, "CATEGORIES:x\\,y"
+      assert_includes ics, "ATTACH;FMTTYPE=application/pdf:"
+      assert_includes ics, "CONFERENCE;VALUE=URI;FEATURE=VIDEO"
+      assert_includes ics, "TRIGGER:-PT2M"
+    end
+
+    def test_invalid_inputs_fail_before_serialization
+      [{ url: "file:///tmp/test" }, { url: "https://user:pass@example.org" },
+       { organizer: "a@example.org?cc=other@example.org" }, { attendees: ["a@x.org,b@y.org"] },
+       { attendees: [{ email: "a@x.org", role: INJECTION }] }, { geo: [91, 180] },
+       { reminders: ["bad"] }, { sequence: 2**31 }, { categories: ["\x00"] },
+       { title: "\xff".b }, { conference: { url: "https://example.org", features: [INJECTION] } },
+       { attachments: [{ url: "https://example.org", content_type: INJECTION }] },
+       { recurrence_id: INJECTION }, { exception_dates: [INJECTION] }, { additional_dates: [INJECTION] },
+       { status: INJECTION }, { uid: " " }].each do |attrs|
+        assert_raises(ValidationError, attrs.inspect) { build_event(attrs) }
+      end
     end
   end
 end

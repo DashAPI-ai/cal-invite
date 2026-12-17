@@ -19,18 +19,18 @@ You describe an event once and get a link or `.ics` content for each provider. W
 - [Serving a downloadable .ics file](#serving-a-downloadable-ics-file)
 - [Sending email invites with RSVP](#sending-email-invites-with-rsvp)
 - [Things to know](#things-to-know)
-- [Upgrading to 0.3.0](#upgrading-to-030)
+- [Upgrading to 1.0](#upgrading-to-10)
 - [Documentation](#documentation)
 - [Development](#development)
 - [Sponsor](#sponsor)
 
 ## Installation
 
-CalInvite is published on [RubyGems](https://rubygems.org/gems/cal-invite). It requires Ruby 3.0 or newer. It works with or without Rails, and supports Rails 6.0 through 8.1.
+CalInvite is published on [RubyGems](https://rubygems.org/gems/cal-invite). It requires Ruby 3.0 or newer. It runs standalone with TZInfo and URI. Rails applications can use the same API.
 
 ```ruby
 # Gemfile
-gem "cal-invite"
+gem "cal-invite", "~> 1.0"
 ```
 
 ```bash
@@ -52,9 +52,29 @@ event = CalInvite::Event.new(
   url: "https://zoom.us/j/123456789"          # virtual meeting link
 )
 
-event.generate_calendar_url(:google)  # => "https://calendar.google.com/calendar/render?action=TEMPLATE&..."
-event.generate_calendar_url(:ics)     # => "BEGIN:VCALENDAR\r\n..." (.ics file content)
+event.calendar_url(:google)  # => "https://calendar.google.com/calendar/render?action=TEMPLATE&..."
+event.to_ics                         # => "BEGIN:VCALENDAR\r\n..." (.ics file content)
 ```
+
+## Recurring meetings and schedules
+
+```ruby
+event.update_attributes(
+  recurrence: { frequency: :weekly, days: [:monday], count: 6 },
+  exception_dates: [Time.utc(2026, 11, 9, 15)],
+  reminders: [{ minutes_before: 15, description: "Open the agenda" }]
+)
+
+holiday = CalInvite::Event.new(title: "Office closed", all_day: true, start_date: Date.new(2026, 11, 9))
+schedule = CalInvite::Calendar.new(name: "Team schedule")
+schedule.add_event(event).add_event(holiday)
+File.binwrite("team.ics", schedule.to_ics)
+
+event.calendar_urls(providers: [:google, :office365])
+CalInvite.supports?(:google, :recurrence) # true
+```
+
+Use the file for the full schedule. Google links include the recurrence rule but omit exceptions. See the [provider matrix](CONFIGURATION.md#provider-capabilities).
 
 ## Providers
 
@@ -67,7 +87,7 @@ event.generate_calendar_url(:ics)     # => "BEGIN:VCALENDAR\r\n..." (.ics file c
 | `:ics`       | `.ics` content | Standard iCalendar file; works with Apple Calendar, Thunderbird, Proton, Fastmail and others. |
 | `:ical`      | `.ics` content | Same content as `:ics`; kept for Apple Calendar naming. |
 
-Only `:ics` and `:ical` support the `method:` option (`:publish` by default, also `:request`, `:cancel`, `:reply`, `:counter`, `:decline_counter`). Any other provider name raises `ArgumentError`.
+Only `:ics` and `:ical` support the `method:` option (omitted by default, or `:publish`, `:request`, `:cancel`, `:reply`, `:counter`, `:decline_counter`). Any other provider name raises `ArgumentError`.
 
 ## More examples
 
@@ -104,7 +124,7 @@ CalInvite::Event.new(
 )
 ```
 
-For a multi-day event, `:ics`, `:ical` and `:yahoo` produce one entry per session. Google and Outlook can only show one range, so they show the whole span, from the first session's start to the last session's end.
+Use `event.calendar_urls(:google)` for an array of session links. With the legacy `generate_calendar_url` method, `:ics`, `:ical` and `:yahoo` produce one entry per session. Google and Outlook can only show one range, so they show the whole span, from the first session's start to the last session's end.
 
 Every attribute (`organizer`, `geo`, `busy`, `visibility`, `importance`, `calendar_name`, ...) is listed in [CONFIGURATION.md](CONFIGURATION.md#event-attributes).
 
@@ -114,14 +134,8 @@ Every attribute (`organizer`, `geo`, `busy`, `visibility`, `importance`, `calend
 # app/controllers/events_controller.rb
 def calendar
   event = CalInvite::Event.new(...)
-  download = CalInvite::Providers::IcsDownload.wrap_for_download(
-    event.generate_calendar_url(:ics), event.title
-  )
-
-  send_data download[:content],
-            type: download[:headers]["Content-Type"],
-            filename: "#{CalInvite::Providers::IcsDownload.sanitize_filename(event.title)}.ics",
-            disposition: "attachment"
+  file = event.calendar_attachment(filename: "event.ics")
+  send_data file.content, type: file.content_type, filename: file.filename, disposition: "attachment"
 end
 ```
 
@@ -139,10 +153,8 @@ event = CalInvite::Event.new(
 )
 
 # In your ActionMailer method:
-attachments["invite.ics"] = {
-  mime_type: "text/calendar; method=REQUEST",
-  content: event.generate_calendar_url(:ics, method: :request)
-}
+file = event.calendar_attachment(method: :request)
+attachments[file.filename] = { mime_type: file.content_type, content: file.content }
 ```
 
 Save `event.uid`. To reschedule or cancel later, rebuild the event with the same `uid` and a higher `sequence`, then send `method: :request` again (for a reschedule) or `method: :cancel`. See [Updating and cancelling invites](CONFIGURATION.md#updating-and-cancelling-invites). The [example Rails app](Example/calendar_app) has a working implementation.
@@ -164,11 +176,9 @@ CalInvite.configure do |config|
 end
 ```
 
-## Upgrading to 0.3.0
+## Upgrading to 1.0
 
-0.3.0 is stricter. Unknown attributes, invalid timezones and invalid time ranges now raise `ArgumentError`, where 0.2.x silently produced a broken invite. The gem also no longer loads all of `active_support/core_ext`. In plain Ruby, `1.hour` and `Time.current` no longer work unless you require them yourself.
-
-The `cache_store`/`cache_prefix`/`cache_expires_in` settings and the top-level `::BaseProvider` constant are deprecated. They still work, but print a warning, and they'll be removed in 0.4.0. The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
+Read the [release notes and migration checklist](RELEASE_NOTES.md) before upgrading. Plain downloads now omit `METHOD`. Explicit scheduling methods validate the organizer and participants. The deprecated cache settings, webhook secret and global provider alias have been removed. Input validation is stricter, and failed updates preserve the original event.
 
 ## Documentation
 
@@ -186,7 +196,7 @@ bundle exec rake test TEST=test/cal_invite/event_test.rb   # one file
 bin/console                                                # IRB with the local lib/ loaded
 ```
 
-To try unreleased changes in the [example Rails app](Example/calendar_app), switch its Gemfile to the commented-out `gem "cal-invite", path: "../../"` line and run `bundle install`. Switch it back before committing.
+To try unreleased changes in the [example Rails app](Example/calendar_app), switch its Gemfile to the commented-out `gem "cal-invite", "~> 1.0", path: "../../"` line and run `bundle install`. Switch it back before committing.
 
 To release, bump `lib/cal_invite/version.rb`, update `CHANGELOG.md`, merge to `main`, and push a `vX.Y.Z` tag. CI then runs the tests, publishes the gem to RubyGems and deploys the docs.
 
