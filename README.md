@@ -2,36 +2,43 @@
 
 ![CalInvite: calendar invitations for Ruby. Google, Outlook, Apple, Yahoo, .ics](assets/social/cal-invite-github.webp)
 
-Generate "add to calendar" links and `.ics` calendar invites from Ruby, for Google Calendar, Outlook, Outlook 365, Yahoo, Apple Calendar, and any client that reads iCalendar files.
+Read and edit iCalendar files, parse RSVP replies, publish subscription feeds and generate "add to calendar" links and `.ics` calendar invites from Ruby, for Google Calendar, Outlook, Outlook 365, Yahoo, Apple Calendar, and any client that reads iCalendar files.
 
 [![Gem Version](https://img.shields.io/gem/v/cal-invite)](https://rubygems.org/gems/cal-invite)
 ![Build Status](https://github.com/DashAPI-ai/cal-invite/actions/workflows/main.yml/badge.svg)
 ![License](https://img.shields.io/github/license/DashAPI-ai/cal-invite.svg)
 
-You describe an event once and get a link or `.ics` content for each provider. With `method: :request`, the `.ics` is an RFC 5545 meeting request that Gmail, Outlook and Apple Mail show with Accept/Decline buttons, and later updates or cancellations replace the original invite. Any IANA timezone gets a full `VTIMEZONE` with correctly converted times. Attribute values are escaped, so end-user input can't add properties to an invite.
+**New in CalInvite 2.0** — You can now read an incoming invitation, edit it and export it again. The [calendar guide](CALENDARS.md) covers recurring events, embedded timezones, RSVP replies and subscription feeds. Existing 1.0 event calls still work. See the [upgrade guide](UPGRADING.md) for migration details.
+
+Use `CalInvite::Event` to create an invitation or provider link from your own data. Use `CalInvite::Calendar.parse` to work with an existing file and preserve its identifiers and timestamps.
 
 ## Contents
 
+- [Reading and editing calendars](CALENDARS.md)
 - [Installation](#installation)
 - [Quick start](#quick-start)
+- [Read and edit an invitation](#read-and-edit-an-invitation)
+- [Create a task with a reminder](#create-a-task-with-a-reminder)
 - [Recurring meetings and schedules](#recurring-meetings-and-schedules)
 - [Providers](#providers)
 - [More examples](#more-examples)
 - [Serving a downloadable .ics file](#serving-a-downloadable-ics-file)
 - [Sending email invites with RSVP](#sending-email-invites-with-rsvp)
 - [Things to know](#things-to-know)
-- [Upgrading to v1.0.0](UPGRADING.md)
+- [Upgrading to v2.0.0](UPGRADING.md)
 - [Documentation](#documentation)
 - [Development](#development)
 - [Sponsor](#sponsor)
 
 ## Installation
 
+The examples here target the upcoming 2.0 release. Check the published version before installing the 2.x series.
+
 CalInvite is published on [RubyGems](https://rubygems.org/gems/cal-invite). It requires Ruby 3.0 or newer. It runs standalone with TZInfo and URI. Rails applications can use the same API.
 
 ```ruby
 # Gemfile
-gem "cal-invite", "~> 1.0"
+gem "cal-invite", "~> 2.0"
 ```
 
 ```bash
@@ -56,6 +63,32 @@ event = CalInvite::Event.new(
 event.calendar_url(:google)  # => "https://calendar.google.com/calendar/render?action=TEMPLATE&..."
 event.to_ics                         # => "BEGIN:VCALENDAR\r\n..." (.ics file content)
 ```
+
+## Read and edit an invitation
+
+```ruby
+# Continue with the event from Quick start, or use File.binread("meeting.ics").
+calendar = CalInvite::Calendar.parse(event.to_ics, strict: true).fetch(0)
+meeting = calendar.events.fetch(0)
+meeting.summary = "Team meeting and demo"
+updated_ics = calendar.to_ics
+```
+
+This example edits the first event in one calendar. For an attachment with multiple calendars, iterate over every result. Before sending a meeting revision, update SEQUENCE and DTSTAMP.
+
+Use `CalInvite::Calendar.parse_reply(decoded_part)` for one attendee response. See [Reading and editing calendars](CALENDARS.md) for timezones, safe reply handling, Rails subscriptions, tasks, journals and free/busy periods. CalInvite requires no separate iCalendar gem.
+
+## Create a task with a reminder
+
+```ruby
+task = CalInvite::Todo.new(summary: "Review proposal", dtstart: Time.utc(2027, 4, 1, 12))
+task.add(CalInvite::Alarm.new(action: :display, trigger: "-PT15M", description: "Gather notes"))
+schedule = CalInvite::Calendar.new(name: "Project")
+schedule.add(task)
+schedule.to_ics
+```
+
+The [calendar guide](CALENDARS.md) also covers Journal, FreeBusy, Timezone, binary attachments and typed property values.
 
 ## Recurring meetings and schedules
 
@@ -165,7 +198,7 @@ Save `event.uid`. To reschedule or cancel later, rebuild the event with the same
 - Pass `start_time` and `end_time` as UTC `Time`s. `timezone` only controls how the time is displayed. It must be `"UTC"` or an IANA name such as `"America/New_York"`, and defaults to `CalInvite.configuration.timezone` (`"UTC"`).
 - Put the physical place in `location` and the video-call link in `url`. Each provider formats them its own way.
 - Invalid input raises `ArgumentError`: a misspelled attribute (`locaton:`), an unknown timezone, an end time before the start time, or an unsupported provider.
-- CalInvite generates links and invites but doesn't receive RSVP replies. It also can't set options that exist only in the Google and Microsoft APIs, such as guest permissions. See [Tracking RSVPs](CONFIGURATION.md#tracking-rsvps-what-the-gem-does-and-doesnt-do).
+- CalInvite parses decoded RSVP attachments. Your application handles mail delivery and sender verification. It also can't set options that exist only in the Google and Microsoft APIs, such as guest permissions. See [Tracking RSVPs](CONFIGURATION.md#tracking-rsvps-what-the-gem-does-and-doesnt-do).
 - Output is cheap to build, so nothing is cached and it's generated fresh on every call. To cache it in your app, or answer repeat downloads with `304 Not Modified`, see [CACHING.md](CACHING.md).
 
 Global settings:
@@ -177,9 +210,9 @@ CalInvite.configure do |config|
 end
 ```
 
-## Upgrading to v1.0.0
+## Upgrading to v2.0.0
 
-Follow the [step-by-step upgrade guide](UPGRADING.md) and review the [release notes](RELEASE_NOTES.md). Plain downloads now omit `METHOD`. Explicit scheduling methods validate the organizer and participants. The deprecated cache settings, webhook secret and global provider alias have been removed. Input validation is stricter, and failed updates preserve the original event.
+Existing 1.0 event calls keep working. Read the [upgrade guide](UPGRADING.md) and [release notes](RELEASE_NOTES.md) for the new parser and feed options.
 
 ## Documentation
 
@@ -197,7 +230,7 @@ bundle exec rake test TEST=test/cal_invite/event_test.rb   # one file
 bin/console                                                # IRB with the local lib/ loaded
 ```
 
-To try unreleased changes in the [example Rails app](https://github.com/DashAPI-ai/cal-invite/tree/main/Example/calendar_app#readme), switch its Gemfile to the commented-out `gem "cal-invite", "~> 1.0", path: "../../"` line and run `bundle install`. Switch it back before committing.
+To try unreleased changes in the [example Rails app](https://github.com/DashAPI-ai/cal-invite/tree/main/Example/calendar_app#readme), temporarily replace the published dependency with `gem "cal-invite", path: "../../"` and run `bundle install`. Switch it back before committing.
 
 To release, bump `lib/cal_invite/version.rb`, update `CHANGELOG.md`, merge to `main`, and push a `vX.Y.Z` tag. CI then runs the tests, publishes the gem to RubyGems and deploys the docs.
 

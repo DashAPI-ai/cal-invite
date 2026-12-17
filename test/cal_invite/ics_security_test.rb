@@ -29,6 +29,44 @@ module CalInvite
       refute lines.any? { |l| l.match?(/[\r\n]/) }, "bare CR/LF inside a content line"
     end
 
+    def test_extended_text_and_parameter_escaping
+      event = build_event(contact: INJECTION, resources: [INJECTION], comments: [INJECTION],
+                          request_status: { code: "2.0", description: INJECTION },
+                          custom_properties: { "X-NOTE" => INJECTION },
+                          reminders: [{ action: :email, minutes_before: 10, summary: INJECTION,
+                                        description: INJECTION, attendees: ["me@example.org"] }])
+      calendar = Calendar.new(name: INJECTION, description: INJECTION, categories: [INJECTION],
+                              custom_properties: { "X-FEED" => INJECTION }).add_event(event)
+      assert_no_injection(calendar.to_ics)
+      doc = Calendar.parse(calendar.to_ics).first
+      doc.events.first.set("SUMMARY", INJECTION)
+      doc.events.first.set("ORGANIZER", "mailto:host@example.org", cn: INJECTION)
+      assert_no_injection(doc.to_ics)
+    end
+
+    def test_extended_structured_values_reject_injection
+      %i[duration created_at last_modified related_to image priority prodid color].each do |key|
+        assert_raises(ValidationError) { build_event(key => INJECTION) }
+      end
+      %i[sent_by delegated_from delegated_to member directory language].each do |key|
+        assert_raises(ValidationError) { build_event(attendees: [{ email: "a@example.org", key => INJECTION }]) }
+      end
+      %i[uid repeat interval acknowledged at attachment].each do |key|
+        assert_raises(ValidationError) { build_event(reminders: [{ action: :audio, minutes_before: 1, key => INJECTION }]) }
+      end
+      %i[uid prodid url source image color last_modified refresh_interval].each do |key|
+        assert_raises(ValidationError) { Calendar.new(key => INJECTION).add_event(build_event).to_ics }
+      end
+      assert_raises(ValidationError) { build_event(request_status: { code: INJECTION, description: "OK" }) }
+      %w[BEGIN X-WR-CALNAME X-MICROSOFT-CDO-IMPORTANCE X-BAD:1].each do |key|
+        assert_raises(ValidationError) { build_event(custom_properties: { key => "bad" }) }
+      end
+      doc = Component.new("VTODO")
+      assert_raises(ValidationError) { doc.set("BEGIN", "VALARM") }
+      assert_raises(ValidationError) { doc.set("X-A", "a", INJECTION => "text") }
+      assert_raises(ValidationError) { doc.set("DURATION", INJECTION) }
+    end
+
     # --- TEXT values are escaped, never rejected ---
 
     def test_text_fields_escape_line_breaks

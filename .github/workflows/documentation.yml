@@ -8,6 +8,7 @@ on:
     branches: ["main"]
     paths:
       - "README.md"
+      - "CALENDARS.md"
       - "RELEASE_NOTES.md"
       - "UPGRADING.md"
       - "CHANGELOG.md"
@@ -27,6 +28,7 @@ on:
     branches: ["main"]
     paths:
       - "README.md"
+      - "CALENDARS.md"
       - "RELEASE_NOTES.md"
       - "UPGRADING.md"
       - "CHANGELOG.md"

@@ -21,7 +21,7 @@
 # @attr_accessor [String] uid Stable RFC 5545 UID identifying this event across its lifecycle
 # @attr_accessor [Integer] sequence RFC 5545 SEQUENCE number; bump on every REQUEST/CANCEL update
 # @attr_accessor [Array<Float>, Hash] geo Location coordinates, e.g. [37.4595, -122.1418] or { lat:, lng: }
-# @attr_accessor [Array<Integer>] reminders Minutes-before-start values, one VALARM per entry
+# @attr_accessor [Array<Integer, Hash>] reminders Minute offsets or alarm options, one VALARM per entry
 # @attr_accessor [Boolean] busy Whether this event should show as busy (true) or free (false) on free/busy lookups
 # @attr_accessor [Symbol, String] visibility :public, :private, or :confidential
 # @attr_accessor [String] rrule A raw RFC 5545 recurrence rule value, e.g. "FREQ=WEEKLY;COUNT=5"
@@ -37,7 +37,8 @@ module CalInvite
                     multi_day_sessions all_day organizer uid sequence geo reminders busy
                     visibility rrule calendar_name importance allow_counter start_date end_date
                     recurrence exception_dates additional_dates recurrence_id conference
-                    attachments categories status].freeze
+                    attachments categories status duration priority created_at last_modified
+                    contact resources comments related_to color image request_status custom_properties prodid].freeze
     attr_accessor(*ATTRIBUTES)
     attr_writer :start_time, :end_time
 
@@ -55,6 +56,7 @@ module CalInvite
     #
     # @return [Time, nil]
     def end_time
+      return @start_time + Validation.positive(duration, "duration") if duration && @start_time.is_a?(Time)
       @end_time || multi_day_sessions&.map { |session| session[:end_time] }&.compact&.max
     end
 
@@ -104,6 +106,19 @@ module CalInvite
     # @option attributes [Array<Hash>] :attachments URI attachments
     # @option attributes [Array<String>] :categories Event categories
     # @option attributes [Symbol] :status Confirmed, tentative or cancelled
+    # @option attributes [Integer] :duration Seconds instead of end_time
+    # @option attributes [Integer] :priority RFC priority from 0 through 9
+    # @option attributes [Time] :created_at Creation timestamp
+    # @option attributes [Time] :last_modified Revision timestamp
+    # @option attributes [String] :contact Event contact
+    # @option attributes [Array<String>] :resources Required resources
+    # @option attributes [Array<String>] :comments Separate comments
+    # @option attributes [String] :related_to Related event UID
+    # @option attributes [String] :color CSS color name
+    # @option attributes [String] :image HTTP(S) image URL
+    # @option attributes [Hash] :request_status Scheduling code and description
+    # @option attributes [Hash] :custom_properties X- properties with TEXT values
+    # @option attributes [String] :prodid Calendar product ID for individual exports
     def initialize(attributes = {})
       @show_attendees = @all_day = false
       @timezone = CalInvite.configuration&.timezone || 'UTC'
@@ -321,6 +336,10 @@ module CalInvite
 
     def validate_dates!
       raise ValidationError, "Invalid sessions" unless multi_day_sessions.is_a?(Array) && multi_day_sessions.size <= 1000
+      unless duration.nil?
+        Validation.positive(duration, "duration")
+        raise ValidationError, "Duration requires a single timed start without end_time" if all_day || @end_time || multi_day_sessions.any?
+      end
       if all_day
         raise ValidationError, "All-day sessions are ambiguous" if multi_day_sessions.any?
         raise ValidationError, "Choose dates or times" if (start_date || end_date) && (@start_time || @end_time)
@@ -351,10 +370,26 @@ module CalInvite
     end
 
     def validate_options!
-      [attendees, reminders, attachments, categories].compact.each do |items|
+      Validation.metadata(color: color, image: image, last_modified: last_modified, custom_properties: custom_properties)
+      Validation.prodid(prodid) unless prodid.nil?
+      Validation.timestamp(created_at) unless created_at.nil?
+      Validation.text(contact, "contact", multiline: true) unless contact.nil?
+      Validation.uid(related_to) unless related_to.nil?
+      unless priority.nil?
+        raise ValidationError, "Choose priority or importance" if importance
+        raise ValidationError, "Priority exceeds 9" if Validation.integer(priority, "priority") > 9
+      end
+      unless request_status.nil?
+        details = Validation.options(request_status, %i[code description])
+        unless Validation.text(details[:code], "status code").match?(/\A\d+\.\d+(?:\.\d+)?\z/)
+          raise ValidationError, "Invalid request status"
+        end
+        Validation.text(details[:description], "request status", multiline: true)
+      end
+      [attendees, reminders, attachments, categories, resources, comments].compact.each do |items|
         raise ValidationError, "Expected an array of at most 1000 entries" unless items.is_a?(Array) && items.size <= 1000
       end
-      Array(categories).each { |v| Validation.text(v, "category", multiline: true) }
+      [categories, resources, comments].compact.each { |items| items.each { |v| Validation.text(v, "TEXT", multiline: true) } }
       Array(attachments).each do |entry|
         item = Validation.options(entry, %i[url content_type])
         Validation.url(item[:url])
@@ -369,11 +404,7 @@ module CalInvite
         features = Array(details[:features]).map { |v| v.to_s.upcase }
         raise ValidationError, "Invalid conference feature" unless (features - %w[AUDIO VIDEO CHAT FEED MODERATOR PHONE SCREEN]).empty?
       end
-      Array(reminders).each do |item|
-        options = item.is_a?(Hash) ? Validation.options(item, %i[minutes_before description]) : { minutes_before: item }
-        Validation.integer(options[:minutes_before], "reminder")
-        Validation.text(options[:description], "alarm", multiline: true) if options[:description]
-      end
+      Array(reminders).each { |item| Validation.alarm(item) }
       raise ValidationError, "Invalid status" if status && !%w[confirmed tentative cancelled].include?(status.to_s)
       raise ValidationError, "Invalid visibility" unless %w[public private confidential].include?(visibility.to_s.downcase)
       raise ValidationError, "Invalid importance" if importance && !%w[low normal high].include?(importance.to_s)

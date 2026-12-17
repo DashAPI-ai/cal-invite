@@ -12,8 +12,8 @@ module DocsSite
   BASE_URL = "https://dashapi-ai.github.io/cal-invite/"
   SITE_NAME = "CalInvite"
   REPO_URL = "https://github.com/DashAPI-ai/cal-invite"
-  SITE_DESCRIPTION = "Ruby gem that generates calendar invitations (URLs and .ics files) " \
-                     "for Google Calendar, Outlook, Office 365, Yahoo, Apple iCal and generic .ics clients."
+  SITE_DESCRIPTION = "Read, edit and generate iCalendar files in Ruby. Build meeting invitations, parse RSVP replies " \
+                     "and publish calendar feeds with CalInvite."
   IMAGE_PATH = "assets/social/cal-invite-github.png"
   IMAGE_ALT = "CalInvite: calendar invitations for Ruby"
   IMAGE_WIDTH = 1280

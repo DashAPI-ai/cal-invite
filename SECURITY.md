@@ -7,6 +7,7 @@ the most recent release before reporting.
 
 | Version | Supported          |
 | ------- | ------------------ |
+| 2.0.x   | :white_check_mark: |
 | 1.0.x   | :white_check_mark: |
 | < 1.0   | :x:                |
 
@@ -48,3 +49,7 @@ Anything that lets attribute values alter the structure of generated output
 (extra properties, components, parameters, or URL query parameters) is in scope.
 How the host application stores, sends, or serves the generated content (email
 delivery, HTTP headers you set yourself, etc.) is out of scope.
+
+## Incoming calendar data
+
+Treat every property and parameter as untrusted. Parse decoded calendar data within application request limits. Authenticate mail delivery and the responding attendee, match the event and revision, and reject replays. Never auto-fetch imported URLs or attachments, execute alarms or redistribute a document without reviewing its content. See [Reading and editing calendars](CALENDARS.md).

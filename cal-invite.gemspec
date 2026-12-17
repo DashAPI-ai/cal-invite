@@ -10,8 +10,8 @@ Gem::Specification.new do |spec|
   spec.authors = ["Stephane Paquet"]
   spec.email = ["176050+spaquet@users.noreply.github.com"]
 
-  spec.summary = "A Ruby gem for generating calendar invite URLs and ICS files"
-  spec.description = "CalInvite provides a simple way to generate calendar invite URLs for various providers (Google, Outlook, Yahoo) and ICS files"
+  spec.summary = "Read, edit and generate iCalendar files and calendar invitation URLs in Ruby"
+  spec.description = "CalInvite reads and edits iCalendar documents, parses RSVP replies, publishes calendar feeds and generates invitations for Google, Outlook, Office 365 and Yahoo."
   spec.homepage = "https://github.com/DashAPI-ai/cal-invite"
   spec.license = "MIT"
   spec.required_ruby_version = ">= 3.0.0"

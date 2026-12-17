@@ -43,10 +43,108 @@ module CalInvite
     attr_accessor uid: String
     attr_accessor sequence: Integer
     attr_accessor title: String
+    attr_accessor duration: Integer?
+    attr_accessor prodid: String?
+    attr_accessor priority: Integer?
+    attr_accessor created_at: Time?
+    attr_accessor last_modified: Time?
+    attr_accessor contact: String?
+    attr_accessor comments: Array[String]?
+    attr_accessor resources: Array[String]?
+    attr_accessor related_to: String?
+    attr_accessor image: String?
+    attr_accessor color: String?
+    attr_accessor request_status: attributes?
+    attr_accessor custom_properties: Hash[String, String]?
+  end
+
+  class ParseError < ValidationError
+  end
+
+  class Value
+    attr_reader raw: String
+    attr_reader value: untyped
+    def entries: () -> Array[untyped]
+    attr_reader ical_params: Hash[String, Array[String]]
+    def to_s: () -> String
+    def to_i: () -> Integer
+  end
+
+  class Reply
+    attr_reader uid: String
+    attr_reader sequence: Integer
+    attr_reader organizer: String
+    attr_reader attendee: String
+    attr_reader partstat: Symbol
+    attr_reader recurrence_id: Value?
+  end
+
+  class Component
+    def initialize: (?String, **untyped) -> void
+    attr_reader name: String
+    def children: () -> Array[Component]
+    def events: () -> Array[Component]
+    def todos: () -> Array[Todo]
+    def journals: () -> Array[Journal]
+    def freebusys: () -> Array[FreeBusy]
+    def timezones: () -> Array[Timezone]
+    def alarms: () -> Array[Alarm]
+    def utc_time: (Value) -> Time
+    def attach_binary: (String, content_type: String, ?property: String) -> self
+    def has_alarm?: () -> bool
+    def ip_method: () -> Value?
+    def uid: () -> Value?
+    def sequence: () -> Value?
+    def dtstart: () -> Value?
+    def dtend: () -> Value?
+    def organizer: () -> Value?
+    def attendee: () -> Array[Value]
+    def rrule: () -> Array[Value]
+    def status: () -> Value?
+    def recurrence_id: () -> Value?
+    def values: (String) -> Array[Value]
+    def set: (String, untyped, ?attributes) -> self
+    def append: (String, untyped, ?attributes) -> self
+    def add: (String | Component, **untyped) ?{ (Component) -> void } -> Component
+    def validate!: () -> self
+    def to_ics: (?strict: bool) -> String
+    alias to_ical to_ics
+  end
+
+  class Todo < Component
+    def due: () -> Value?
+    def percent_complete: () -> Value?
+  end
+
+  class Journal < Component
+  end
+
+  class FreeBusy < Component
+    def add_period: (Time, Time, ?type: Symbol) -> self
+    def freebusy: () -> Array[Value]
+  end
+
+  class Alarm < Component
+    def trigger: () -> Value?
+    def action: () -> Value?
+  end
+
+  class Timezone < Component
+    def offset_at: (Time) -> Integer
+    def local_to_utc: (untyped) -> Time
+    def utc_to_local: (Time) -> Time
+    def tzid: () -> Value?
+  end
+
+  class Parser
+    def parse: (String | IO, ?strict: bool) -> Array[Component]
   end
 
   class Calendar
-    def initialize: (?name: String?) -> void
+    def self.parse: (String | IO, ?strict: bool) -> Array[Component]
+    def self.parse_reply: (String | IO) -> Reply
+    def initialize: (?name: String?, ?prodid: String?, **untyped) -> void
+    def add: (String | Component, **untyped) ?{ (Component) -> void } -> Component
     def add_event: (Event) -> self
     def to_ics: () -> String
   end

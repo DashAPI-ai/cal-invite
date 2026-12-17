@@ -30,7 +30,7 @@ module CalInvite
       end.join(";")
     end
 
-    def normalize(raw, all_day)
+    def normalize(raw, all_day, floating: false)
       rule = Validation.text(raw, "RRULE").upcase.delete_prefix("RRULE:")
       invalid! unless rule.bytesize.between?(1, 8192)
       fields = {}
@@ -55,6 +55,7 @@ module CalInvite
           invalid! unless value.match?(/\A\d{1,10}\z/) && value.to_i.between?(1, 2_147_483_647)
         when "UNTIL"
           format = all_day ? "%Y%m%d" : "%Y%m%dT%H%M%SZ"
+          format = "%Y%m%dT%H%M%S" if floating
           invalid! unless DateTime.strptime(value, format).strftime(format) == value
         when "WKST"
           invalid! unless DAYS.include?(value)

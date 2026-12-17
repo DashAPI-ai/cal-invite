@@ -27,7 +27,7 @@ RDoc::Task.new(:rdoc) do |rdoc|
   rdoc.options << '--template-stylesheets' << 'assets/rdoc-overrides.css'
 
   # Include files to document
-  rdoc.rdoc_files.include('README.md', 'RELEASE_NOTES.md', 'UPGRADING.md', 'CONFIGURATION.md', 'CACHING.md', 'CHANGELOG.md',
+  rdoc.rdoc_files.include('README.md', 'CALENDARS.md', 'RELEASE_NOTES.md', 'UPGRADING.md', 'CONFIGURATION.md', 'CACHING.md', 'CHANGELOG.md',
                           'SECURITY.md', 'CODE_OF_CONDUCT.md', 'LICENSE.txt', 'lib/**/*.rb')
   rdoc.rdoc_files.exclude('lib/cal_invite/version.rb')
 end

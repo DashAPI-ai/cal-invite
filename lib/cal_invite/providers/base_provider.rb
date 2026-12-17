@@ -133,7 +133,7 @@ module CalInvite
         rsvp = method == :request && rsvp_override != false ? ";RSVP=TRUE" : ""
         role = Validation::ROLES.fetch((attendee_hash_value(attendee, :role) || :required).to_sym)
         type = (attendee_hash_value(attendee, :cutype) || :individual).to_s.upcase
-        "ATTENDEE;CUTYPE=#{type};ROLE=#{role};PARTSTAT=#{partstat}#{rsvp}#{cn}:mailto:#{email}"
+        "ATTENDEE;CUTYPE=#{type};ROLE=#{role};PARTSTAT=#{partstat}#{rsvp}#{cn}#{person_params(attendee)}:mailto:#{email}"
       end
 
       # Format the ORGANIZER property for iCalendar output. Like attendees, the
@@ -148,7 +148,22 @@ module CalInvite
 
         name = attendee_hash_value(organizer, :name)
         cn = name ? ";CN=#{quoted_param(name)}" : ""
-        "ORGANIZER#{cn}:mailto:#{email}"
+        "ORGANIZER#{cn}#{person_params(organizer)}:mailto:#{email}"
+      end
+
+      def person_params(person)
+        params = +""
+        %i[sent_by delegated_to delegated_from member].each do |key|
+          addresses = attendee_hash_value(person, key)
+          next unless addresses
+          values = Array(addresses).map { |email| quoted_param("mailto:#{email}") }
+          params << ";#{key.to_s.upcase.tr('_', '-')}=#{values.join(',')}"
+        end
+        directory = attendee_hash_value(person, :directory)
+        language = attendee_hash_value(person, :language)
+        params << ";DIR=#{quoted_param(directory)}" if directory
+        params << ";LANGUAGE=#{language}" if language
+        params
       end
 
       # The value for the calendar-level METHOD property. RFC 5545 spells this
@@ -224,16 +239,31 @@ module CalInvite
         "RRULE:#{rule}" if rule
       end
 
-      # Builds VALARM sub-components from Event#reminders (minutes-before-start values).
+      # Builds display, audio and email alarms from Event#reminders.
       # @return [Array<String>] iCalendar lines, one VALARM block per reminder, or [] if none
       def valarm_lines
         return [] unless event.reminders&.any?
 
         event.reminders.flat_map do |item|
-          options = item.is_a?(Hash) ? item.transform_keys(&:to_sym) : { minutes_before: item }
-          minutes = Validation.integer(options[:minutes_before], "reminder")
-          description = escape_text(options[:description] || "Reminder")
-          ["BEGIN:VALARM", "TRIGGER:-PT#{minutes}M", "ACTION:DISPLAY", "DESCRIPTION:#{description}", "END:VALARM"]
+          data = Validation.alarm(item)
+          action = data.fetch(:action, :display).to_s.upcase
+          trigger = if data[:at]
+                      "TRIGGER;VALUE=DATE-TIME:#{format_timestamp(data[:at])}"
+                    else
+                      relation = ";RELATED=END" if data[:related_to].to_s == "end"
+                      "TRIGGER#{relation}:-PT#{data[:minutes_before].to_i}M"
+                    end
+          lines = ["BEGIN:VALARM", trigger, "ACTION:#{action}"]
+          lines << "DESCRIPTION:#{escape_text(data[:description] || 'Reminder')}" unless action == "AUDIO"
+          lines << "SUMMARY:#{escape_text(data[:summary])}" if data[:summary]
+          Array(data[:attendees]).each { |email| lines << "ATTENDEE:mailto:#{email}" }
+          lines << "ATTACH:#{data[:attachment]}" if data[:attachment]
+          if data[:repeat]
+            lines << "REPEAT:#{data[:repeat].to_i}" << "DURATION:PT#{data[:interval].to_i}M"
+          end
+          lines << "UID:#{escape_text(data[:uid])}" if data[:uid]
+          lines << "ACKNOWLEDGED:#{format_timestamp(data[:acknowledged])}" if data[:acknowledged]
+          lines << "END:VALARM"
         end
       end
 
@@ -245,6 +275,7 @@ module CalInvite
       # by compliant parsers, so this has no effect outside Outlook.
       # @return [Array<String>] 0, 1, or 2 lines
       def importance_lines
+        return ["PRIORITY:#{event.priority.to_i}"] if event.priority
         values = IMPORTANCE_VALUES[event.importance&.to_sym]
         return [] unless values
 

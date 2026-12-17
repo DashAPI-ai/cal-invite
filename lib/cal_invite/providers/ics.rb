@@ -45,23 +45,46 @@ module CalInvite
       # @param events [Array<Event>] events to serialize
       # @param name [String, nil] optional calendar name
       # @return [String] The complete ICS calendar content in iCalendar format
-      def generate(events: [event], name: event.calendar_name)
+      # @param prodid [String, nil] product identifier
+      # @param metadata [Hash] calendar-level properties
+      # @param children [Array<Component>] additional calendar components
+      def generate(events: [event], name: event.calendar_name, prodid: event.prodid, metadata: {}, children: [])
         events.each(&:validate!)
         Validation.text(name, "calendar name", multiline: true) if name
+        Validation.metadata(metadata)
+        prodid = (CalInvite.configuration || Configuration.new).prodid if prodid.nil?
         calendar_lines = [
           "BEGIN:VCALENDAR",
           "VERSION:2.0",
-          "PRODID:-//CalInvite//EN",
+          "PRODID:#{escape_text(Validation.prodid(prodid))}",
           "CALSCALE:GREGORIAN"
         ]
         calendar_lines << "METHOD:#{method_value}" if method
 
-        calendar_lines << "X-WR-CALNAME:#{escape_text(name)}" if name
+        if name
+          calendar_lines << "NAME:#{escape_text(name)}" << "X-WR-CALNAME:#{escape_text(name)}"
+        end
+        %i[uid description url source].each do |key|
+          next unless metadata[key]
+          value = %i[url source].include?(key) ? metadata[key] : escape_text(metadata[key])
+          calendar_lines << "#{key.to_s.upcase}:#{value}"
+        end
+        if metadata[:refresh_interval]
+          calendar_lines << "REFRESH-INTERVAL;VALUE=DURATION:PT#{metadata[:refresh_interval].to_i}S"
+        end
+        add_metadata(calendar_lines, metadata)
         events.reject(&:all_day).group_by(&:timezone).each do |zone, grouped|
           calendar_lines.concat(IcalTimezone.vtimezone_lines(zone, grouped)) unless IcalTimezone.utc?(zone)
         end
 
         identities = {}
+        children.each do |child|
+          next if child.name == "VTIMEZONE"
+
+          key = [child.uid.to_s, child.recurrence_id&.value]
+          raise ValidationError, "Duplicate calendar component" if identities.key?(key)
+          identities[key] = true
+        end
         remaining_bytes = 16 * 1024 * 1024
         events.each do |item|
           provider = self.class.new(item, method: method)
@@ -75,7 +98,14 @@ module CalInvite
           end
         end
 
+        children.each { |child| calendar_lines.concat(child.content_lines) }
         calendar_lines << "END:VCALENDAR"
+        serialize(calendar_lines)
+      end
+
+      # Validate and fold lines for generated and imported documents alike.
+      def serialize(calendar_lines)
+        raise ValidationError, "Calendar exceeds 16 MiB" if calendar_lines.sum(&:bytesize) > 16 * 1024 * 1024
         ensure_single_line_values!(calendar_lines)
         calendar_lines.map { |line| fold_line(line) }.join("\r\n") + "\r\n"
       end
@@ -173,7 +203,7 @@ module CalInvite
           "UID:#{escape_text(uid)}",
           "DTSTAMP:#{format_timestamp(Time.now.utc)}",
           date_time_line("DTSTART", start_time),
-          date_time_line("DTEND", end_time),
+          event.duration ? "DURATION:PT#{event.duration.to_i}S" : date_time_line("DTEND", end_time),
           "SUMMARY:#{escape_text(event.title)}"
         ]
         add_optional_fields(vevent)
@@ -189,8 +219,18 @@ module CalInvite
       # @return [void]
       def add_optional_fields(vevent)
         vevent << "DESCRIPTION:#{escape_text(format_description)}" unless format_description.empty?
-        if event.categories&.any?
-          vevent << "CATEGORIES:#{event.categories.map { |v| escape_text(v) }.join(',')}"
+        add_metadata(vevent, categories: event.categories, last_modified: event.last_modified, image: event.image,
+                     color: event.color, custom_properties: event.custom_properties)
+        vevent << "CREATED:#{format_timestamp(event.created_at)}" if event.created_at
+        vevent << "CONTACT:#{escape_text(event.contact)}" if event.contact
+        vevent << "RELATED-TO:#{escape_text(event.related_to)}" if event.related_to
+        Array(event.comments).each { |comment| vevent << "COMMENT:#{escape_text(comment)}" }
+        if event.resources&.any?
+          vevent << "RESOURCES:#{event.resources.map { |v| escape_text(v) }.join(',')}"
+        end
+        if event.request_status
+          details = event.request_status.transform_keys(&:to_sym)
+          vevent << "REQUEST-STATUS:#{details[:code]};#{escape_text(details[:description])}"
         end
         Array(event.attachments).each do |attachment|
           item = attachment.transform_keys(&:to_sym)
@@ -241,6 +281,16 @@ module CalInvite
         vevent.concat(valarm_lines) if method.nil? || %i[publish request].include?(method)
       end
 
+      def add_metadata(lines, data)
+        if data[:categories]&.any?
+          lines << "CATEGORIES:#{data[:categories].map { |v| escape_text(v) }.join(',')}"
+        end
+        lines << "LAST-MODIFIED:#{format_timestamp(data[:last_modified])}" if data[:last_modified]
+        lines << "IMAGE;VALUE=URI:#{data[:image]}" if data[:image]
+        lines << "COLOR:#{data[:color]}" if data[:color]
+        data[:custom_properties]&.each { |key, value| lines << "#{key}:#{escape_text(value)}" }
+      end
+
       # Formats a time object as an UTC timestamp in iCalendar format.
       #
       # @param time [Time] The time to format
@@ -281,12 +331,16 @@ module CalInvite
         local_wall_time(time).strftime("%Y%m%dT%H%M%S")
       end
 
+      def escape_text(text)
+        Ics.escape_text(text)
+      end
+
       # Escapes a TEXT value per RFC 5545 §3.3.11: backslash, semicolon and comma
       # are backslash-escaped, and any line break (CRLF, CR or LF) becomes `\n`.
       #
       # @param text [String, nil] The text to escape
       # @return [String] The escaped text, or empty string if input was nil
-      def escape_text(text)
+      def self.escape_text(text)
         return '' if text.nil?
 
         text.to_s.gsub(/\r\n|[\r\n\\;,]/) { |match| match.match?(/[\r\n]/) ? '\\n' : "\\#{match}" }

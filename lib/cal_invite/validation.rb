@@ -69,9 +69,18 @@ module CalInvite
     def person(value, field)
       return mailbox(value, field) unless value.is_a?(Hash)
 
-      allowed = field == "ATTENDEE" ? %i[email name partstat rsvp role cutype] : %i[email name]
+      allowed = %i[email name sent_by directory language]
+      allowed += %i[partstat rsvp role cutype delegated_to delegated_from member] if field == "ATTENDEE"
       data = options(value, allowed)
       mailbox(data[:email], field)
+      mailbox(data[:sent_by], field) if data.key?(:sent_by)
+      url(data[:directory]) if data.key?(:directory)
+      if data.key?(:language) && !text(data[:language], "language").match?(/\A[a-zA-Z]{1,8}(?:-[a-zA-Z0-9]{1,8})*\z/)
+        raise ValidationError, "Invalid language"
+      end
+      %i[delegated_to delegated_from member].each do |key|
+        list(Array(data[key])).each { |address| mailbox(address, field) } if data.key?(key)
+      end
       text(data[:name], "CN", multiline: true) if data[:name]
       raise ValidationError, "Invalid RSVP" unless [nil, false, true].include?(data[:rsvp])
       raise ValidationError, "Invalid role" unless ROLES.key?(data.fetch(:role, :required).to_s.to_sym)
@@ -97,6 +106,85 @@ module CalInvite
         raise ValidationError, "Invalid #{field} integer"
       end
       value.to_i
+    end
+
+    def positive(value, field)
+      number = integer(value, field)
+      raise ValidationError, "#{field} must be positive" if number.zero?
+      number
+    end
+
+    def timestamp(value)
+      raise ValidationError, "Expected timestamp" unless value.is_a?(Time)
+      value
+    end
+
+    def prodid(value)
+      raise ValidationError, "Empty PRODID" if text(value, "PRODID").strip.empty?
+      value
+    end
+
+    def metadata(data)
+      uid(data[:uid]) unless data[:uid].nil?
+      text(data[:description], "description", multiline: true) unless data[:description].nil?
+      timestamp(data[:last_modified]) unless data[:last_modified].nil?
+      %i[url source image].each { |key| url(data[key]) unless data[key].nil? }
+      positive(data[:refresh_interval], "refresh interval") unless data[:refresh_interval].nil?
+      unless data[:color].nil? || text(data[:color], "color").match?(/\A[a-zA-Z]{1,32}\z/)
+        raise ValidationError, "Expected a named color"
+      end
+      unless data[:categories].nil?
+        list(data[:categories]).each { |item| text(item, "category", multiline: true) }
+      end
+      custom = data[:custom_properties]
+      return if custom.nil?
+      raise ValidationError, "Invalid extensions" unless custom.is_a?(Hash) && custom.size <= 1000
+      custom.each do |key, value|
+        unless key.is_a?(String) && key.match?(/\AX-[A-Z0-9-]{1,100}\z/) && !key.start_with?("X-MICROSOFT-", "X-WR-")
+          raise ValidationError, "Invalid or reserved X- property"
+        end
+        text(value, key, multiline: true)
+      end
+    end
+
+    def list(items)
+      raise ValidationError, "Expected 1 to 1000 items" unless items.is_a?(Array) && items.size.between?(1, 1000)
+      items
+    end
+
+    def alarm(item)
+      data = item.is_a?(Hash) ? options(item, %i[action minutes_before at related_to description repeat interval
+                                                  summary attendees attachment acknowledged uid]) : { minutes_before: item }
+      action = data.fetch(:action, :display).to_s
+      raise ValidationError, "Invalid alarm action" unless %w[display audio email].include?(action)
+      if data.key?(:at)
+        timestamp(data[:at])
+        raise ValidationError, "Conflicting alarm triggers" if data.key?(:minutes_before) || data.key?(:related_to)
+      else
+        integer(data[:minutes_before], "reminder")
+        raise ValidationError, "Invalid trigger relation" unless %w[start end].include?(data.fetch(:related_to, :start).to_s)
+      end
+      if data.key?(:repeat) || data.key?(:interval)
+        positive(data[:repeat], "repeat")
+        positive(data[:interval], "interval")
+      end
+      timestamp(data[:acknowledged]) if data.key?(:acknowledged)
+      uid(data[:uid]) if data.key?(:uid)
+      if action == "email"
+        text(data[:summary], "summary", multiline: true)
+        list(data[:attendees]).each { |email| mailbox(email, "alarm") }
+      elsif data.key?(:summary) || data.key?(:attendees)
+        raise ValidationError, "Only email alarms have recipients and a summary"
+      end
+      if data.key?(:attachment)
+        raise ValidationError, "Display alarms cannot attach files" if action == "display"
+        url(data[:attachment])
+      end
+      if data.key?(:description)
+        raise ValidationError, "Audio alarm cannot have description" if action == "audio"
+        text(data[:description], "alarm", multiline: true)
+      end
+      data
     end
 
     def options(value, allowed)

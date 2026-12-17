@@ -1,4 +1,10 @@
-# Upgrading CalInvite to v1.0.0
+# Upgrading CalInvite to v2.0.0
+
+From 1.0, update your Gemfile to `gem "cal-invite", "~> 2.0"` and run `bundle update cal-invite`. Existing event calls need no changes. Named calendars now emit NAME alongside X-WR-CALNAME. Refresh cached exports and snapshots if necessary.
+
+To migrate an existing reader, replace `Icalendar::Calendar.parse(data)` with `CalInvite::Calendar.parse(data)`. Review [value types, timezones and reply checks](CALENDARS.md) against representative mail attachments before removing the old gem. CalInvite has no dependency on it.
+
+## Upgrading from 0.3.x
 
 This guide covers the move from 0.3.x to 1.0.0. If you are coming from 0.2.x, first review the [0.3.0 changes](CHANGELOG.md) for stricter attribute, timezone and time-range validation.
 

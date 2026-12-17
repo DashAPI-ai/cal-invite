@@ -18,5 +18,13 @@ Dir.mktmpdir do |directory|
 
   event = CalInvite::Event.new(title: "Demo", all_day: true, start_date: Date.new(2027, 1, 1))
   abort "Calendar serialization failed" unless event.to_ics.end_with?("END:VCALENDAR\r\n")
+  parsed = CalInvite::Calendar.parse(event.to_ics, strict: true).first
+  abort "Calendar parse failed" unless parsed.events.first.uid.to_s == event.uid
+  calendar = CalInvite::Calendar.new
+  task = CalInvite::Todo.new(summary: "Packaged task")
+  calendar.add(task)
+  imported = CalInvite::Calendar.parse(calendar.to_ics, strict: true).first.todos.first
+  abort "Typed component failed" unless imported.is_a?(CalInvite::Todo) && imported.uid == task.uid
+  abort "icalendar loaded at runtime" if defined?(Icalendar)
   abort "Provider smoke test failed" unless event.calendar_urls.size == 4
 end

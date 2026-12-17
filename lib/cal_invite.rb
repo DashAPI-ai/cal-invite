@@ -8,6 +8,12 @@ require 'cal_invite/ical_timezone'
 require 'cal_invite/validation'
 require 'cal_invite/recurrence'
 require 'cal_invite/event'
+require 'cal_invite/value'
+require 'cal_invite/component'
+require 'cal_invite/component_validation'
+require 'cal_invite/timezone'
+require 'cal_invite/components'
+require 'cal_invite/parser'
 require 'cal_invite/calendar'
 require 'cal_invite/providers'
 
@@ -32,7 +38,9 @@ module CalInvite
 
   URL_PROVIDERS = %i[google outlook office365 yahoo].freeze
   ICS_FEATURES = %i[recurrence exceptions attendees roles attachments conference reminders
-                    categories sessions status busy visibility geo scheduling].freeze
+                    categories sessions status busy visibility geo scheduling duration priority
+                    created_at last_modified contact resources comments related_to color image
+                    request_status delegation language custom_properties prodid].freeze
 
   class << self
     # @return [Array<Symbol>] canonical provider names

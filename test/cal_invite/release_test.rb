@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "icalendar"
 
 module CalInvite
   class ReleaseTest < Minitest::Test
@@ -61,7 +60,9 @@ module CalInvite
       assert_includes ics, "EXDATE;TZID=America/New_York:20270111T120000"
       assert_includes ics, "RDATE;TZID=America/New_York:20270105T120000"
       assert_includes ics, "RECURRENCE-ID;TZID=America/New_York:20270104T120000"
-      parsed = ::Icalendar::Calendar.parse(ics).fetch(0)
+      assert_equal 2, ics.scan("BEGIN:VEVENT\r\n").size
+      assert_equal 1, ics.scan("BEGIN:VTIMEZONE\r\n").size
+      parsed = Calendar.parse(ics, strict: true).fetch(0)
       assert_equal 2, parsed.events.size
       assert_equal 1, parsed.timezones.size
       assert_raises(ValidationError) { calendar.add_event(item).to_ics }
@@ -120,7 +121,7 @@ module CalInvite
       text = Array.new(16_384) { ["a", "é", "字", "😀", ",", ";"].sample(random: random) }.join
       ics = event(description: text).to_ics
       assert ics.split("\r\n").all? { |line| line.bytesize <= 75 && line.valid_encoding? }
-      assert_equal text, ::Icalendar::Calendar.parse(ics).first.events.first.description.to_s
+      assert_equal text, Calendar.parse(ics, strict: true).first.events.first.description.to_s
     end
   end
 end

@@ -4,6 +4,8 @@ Complete reference for every configurable option in CalInvite: `Event` attribute
 
 ## Table of Contents
 
+- [Event options added in 2.0](#event-options-added-in-20)
+- [Calendar parsing, editing and subscriptions](CALENDARS.md)
 - [Event attributes](#event-attributes)
 - [Providers](#providers)
 - [`generate_calendar_url`](#generate_calendar_url)
@@ -84,6 +86,36 @@ event = CalInvite::Event.new(
 | Scheduling messages and conference metadata | No | No | No | Yes |
 
 Call `CalInvite.supported_providers` and `CalInvite.supports?(:ics, :roles)` for serialization support. Provider UIs can ignore fields. `calendar_url(:google)` returns one link. `calendar_urls(:google)` returns an array with one link per session. `calendar_urls(providers: [:google, :yahoo])` returns a hash keyed by provider, with string values for ordinary events and arrays for sessions. Omit `providers:` for all web providers. Use `to_ics` or `calendar_attachment(method: :request)` for files and email. Attachment fields are `filename`, `content`, `content_type` and `headers`.
+
+## Event options added in 2.0
+
+```ruby
+event = CalInvite::Event.new(
+  title: "Conference", start_time: Time.utc(2027, 4, 1, 13), duration: 7200,
+  created_at: Time.utc(2027, 1, 1), last_modified: Time.utc(2027, 3, 1),
+  contact: "help@example.org", resources: ["Projector", "Microphone"],
+  comments: ["Bring a badge"], related_to: "series@example.org",
+  priority: 3, color: "blue", image: "https://example.org/banner.png",
+  custom_properties: { "X-TEAM" => "Research" },
+  organizer: { email: "host@example.org", sent_by: "assistant@example.org" },
+  show_attendees: true,
+  attendees: [{ email: "guest@example.org", language: "en-US",
+                member: ["group@example.org"], delegated_from: "chair@example.org",
+                directory: "https://example.org/guest" }],
+  reminders: [15, { minutes_before: 5, related_to: :end, repeat: 2, interval: 1 },
+              { action: :audio, at: Time.utc(2027, 4, 1, 12), attachment: "https://example.org/tone" },
+              { action: :email, minutes_before: 60, summary: "Prepare",
+                description: "Check the agenda", attendees: ["guest@example.org"] }]
+)
+```
+
+- `duration` is a positive number of seconds for a single timed event. Omit `end_time`. Web links use the computed end, and iCalendar uses DURATION. All other additions in the example are iCalendar-specific.
+- `created_at` and `last_modified` accept Time. `related_to` is a parent UID. `priority` accepts 0 through 9 instead of `importance`. Use a CSS color name, an HTTP(S) image URL and arrays of strings for resources and comments.
+- `request_status: { code: "2.0", description: "Success" }` writes REQUEST-STATUS on a scheduling response. Choose the appropriate code for your reply.
+- Both organizer and attendee hashes accept `sent_by` (a mailbox), `directory` (an HTTP(S) URL) and `language`. Attendees accept `member`, `delegated_to` and `delegated_from` as individual mailboxes or arrays. Set `partstat: :delegated` for a participant who delegates.
+- Reminders default to display. Choose either `minutes_before` (relative to the start or `related_to: :end`) or `at` (an absolute Time). Supply `repeat` and `interval` together, in repetitions and minutes. Optional `uid` and `acknowledged` (Time) identify an alarm and record acknowledgement. Audio and email accept a single attachment URL. Email requires a summary and recipient array. Clients may ignore alarms, images, colors and extensions. Alarm recipients appear in the file even if the event guest list is hidden.
+- `custom_properties` accepts uppercase X- names with TEXT values. X-WR- and X-MICROSOFT- are reserved. For arbitrary properties, see the [component API](CALENDARS.md).
+- `prodid: "-//DashAPI//Dashee//EN"` overrides the global product identifier. An individual export uses its event setting. A collection uses its own setting for the whole calendar and ignores individual event settings.
 
 ## Additional event fields in 1.0
 
@@ -376,9 +408,7 @@ persisting `uid`/`sequence`, and controller actions that send/reschedule/cancel
 
 ## Tracking RSVPs: what the gem does and doesn't do
 
-CalInvite is **outbound-only**: it renders `.ics` content and calendar URLs.
-It has no concept of a response arriving back. This matters because of how
-iTIP (the RSVP protocol RFC 5545 invites use) actually works:
+Use `CalInvite::Calendar.parse_reply(decoded_part)` to [read an attendee response](CALENDARS.md). Your application receives the email and verifies the sender. Here is how the reply reaches you.
 
 1. You send a `.ics` with `METHOD:REQUEST` to an attendee.
 2. Their mail client shows Accept/Decline/Maybe because it recognizes the
@@ -552,9 +582,11 @@ the place instead (e.g. `'Europe/Paris'`), or `'UTC'`.
 # config/initializers/cal_invite.rb
 CalInvite.configure do |config|
   config.timezone = 'UTC'
+  config.prodid = "-//DashAPI//Dashee//EN"
 end
 ```
 
 | Option              | Type                                   | Default        | Notes |
 |---------------------|-----------------------------------------|----------------|-------|
 | `timezone`          | `String`                                | `'UTC'`        | Default `timezone` for events created without one; an explicit per-event `timezone:` wins. Validated like any event timezone, so an unknown value makes `Event.new` raise `ArgumentError`. |
+| `prodid` | `String` | `-//CalInvite//EN` | Default identifier for generated files. Override with `prodid:` on Event or Calendar. |

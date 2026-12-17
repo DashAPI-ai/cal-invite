@@ -1,5 +1,15 @@
 # Cal Invite
 
+## [v2.0.0] - Unreleased
+
+- Read, edit and validate iCalendar documents in Ruby, including inbound meeting replies (#50). Remove the separate calendar gem from every test bundle.
+- Configure PRODID globally, per event or per calendar (#51).
+- Support event durations, timestamps, priorities, contacts, resources, relationships, comments, request status, images, colors and X- properties.
+- Add advanced alarms, delegation, directory and language parameters, feed metadata, tasks, journals, free/busy periods and custom timezone components.
+- Add Todo, Journal, FreeBusy, Alarm and Timezone classes, typed property values, embedded binary attachments and UTC conversion from embedded timezone definitions.
+- Validate recurrence dates, alarm triggers, status values, free/busy intervals and scheduling parameters in strict mode.
+- Handle legacy Apple and Google properties, Thunderbird observance cutoffs and Exchange timezone placeholders. Bound aggregate parser expansion.
+
 ## [v1.0.0] - 2026-12-17
 
 - Add calendar collections, recurrence rules and exceptions, date-based events, participant roles, conference metadata, attachments, categories, custom reminders and provider discovery.
