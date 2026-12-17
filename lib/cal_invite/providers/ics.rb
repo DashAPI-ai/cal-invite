@@ -70,7 +70,7 @@ module CalInvite
 
         calendar_lines << "END:VCALENDAR"
         ensure_single_line_values!(calendar_lines)
-        calendar_lines.map { |line| fold_line(line) }.join("\r\n")
+        calendar_lines.map { |line| fold_line(line) }.join("\r\n") + "\r\n"
       end
 
       private

@@ -23,6 +23,10 @@ module CalInvite
       ics.gsub("\r\n ", "")
     end
 
+    def test_calendar_ends_with_a_single_crlf
+      assert build_event.generate_calendar_url(:ics).end_with?("END:VCALENDAR\r\n")
+    end
+
     def test_every_line_is_at_most_75_octets
       ics = build_event(
         description: "x" * 300,

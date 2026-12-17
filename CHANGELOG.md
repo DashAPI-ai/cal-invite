@@ -1,5 +1,9 @@
 # Cal Invite
 
+## [v0.3.3] - 2026-12-17
+
+- Generated calendars now end with a single CRLF after `END:VCALENDAR`, as required by RFC 5545 §3.4 (#46). Remove any workaround that appends a CRLF.
+
 ## [v0.3.2] - 2026-10-22
 
 No changes to the library code; this release is documentation and CI.
