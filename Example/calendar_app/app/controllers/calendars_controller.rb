@@ -10,8 +10,9 @@ class CalendarsController < ApplicationController
     @complete_event = create_complete_event
     @video_event = create_video_meeting_event
     @rsvp_event = create_rsvp_event
+    @recurring_event = create_recurring_event
     # Order providers to show online calendars first, then downloads
-    @providers = (CalInvite::Providers::SUPPORTED_PROVIDERS - [:ics, :ical]).sort + [:ical, :ics]
+    @providers = (CalInvite.supported_providers - [:ics, :ical]).sort + [:ical, :ics]
   end
 
   def download_ics
@@ -24,30 +25,27 @@ class CalendarsController < ApplicationController
               create_complete_event
             when 'video'
               create_video_meeting_event
+            when 'recurring'
+              create_recurring_event
             when 'rsvp'
               create_rsvp_event
             else
               raise ActionController::RoutingError.new('Not Found')
             end
 
-    provider = params[:provider]&.to_sym || :ics
-    raise ArgumentError, "Invalid provider" unless [:ics, :ical].include?(provider)
+    return head :bad_request unless %w[ics ical].include?(params.fetch(:provider, "ics"))
 
-    method = params[:event_type] == 'rsvp' && params[:method] == 'request' ? :request : nil
+    method = params[:event_type] == "rsvp" ? :request : nil
+    file = event.calendar_attachment(method: method, filename: "#{event.title.parameterize}.ics")
+    send_data file.content, filename: file.filename, type: :ics, disposition: "attachment"
+    # Rails normalizes the MIME type in send_data and drops the scheduling method.
+    response.set_header("Content-Type", file.content_type)
+  end
 
-    # Use the provider directly from the gem
-    provider_class = CalInvite::Providers.const_get(provider.to_s.capitalize)
-    content = provider_class.new(event, method: method).generate
-
-    # Generate filename based on event title and date
-    filename = "#{event.title.downcase.gsub(/[^0-9A-Za-z.\-]/, '_')}_#{Time.now.strftime('%Y%m%d')}.ics"
-
-    send_data(
-      content,
-      filename: filename,
-      type: "text/calendar; charset=UTF-8#{method == :request ? '; method=REQUEST' : ''}",
-      disposition: 'attachment'
-    )
+  def schedule
+    calendar = CalInvite::Calendar.new(name: "Team schedule")
+    calendar.add_event(create_recurring_event).add_event(create_all_day_event)
+    send_data calendar.to_ics, filename: "team-schedule.ics", type: "text/calendar", disposition: "attachment"
   end
 
   def send_test_email
@@ -75,12 +73,26 @@ class CalendarsController < ApplicationController
   def create_all_day_event
     CalInvite::Event.new(
       title: "Company All-Day Event",
-      start_time: 10.days.from_now.beginning_of_day.utc,
-      end_time: 10.days.from_now.end_of_day.utc,
+      start_date: Time.find_zone!("America/Los_Angeles").today + 10,
       all_day: true,
       description: "Join us for our annual company event!",
       location: "123 Main Street, San Francisco, CA 94105",
       timezone: "America/Los_Angeles"
+    )
+  end
+
+  def create_recurring_event
+    zone = Time.find_zone!("America/Los_Angeles")
+    first = zone.today.next_occurring(:monday).in_time_zone(zone).change(hour: 10)
+    CalInvite::Event.new(
+      title: "Weekly planning",
+      start_time: first.utc,
+      end_time: (first + 30.minutes).utc,
+      timezone: zone.tzinfo.identifier,
+      recurrence: { frequency: :weekly, days: [:monday], count: 4 },
+      exception_dates: [(first + 2.weeks).utc],
+      categories: ["Planning"],
+      reminders: [{ minutes_before: 15, description: "Review the agenda" }]
     )
   end
 

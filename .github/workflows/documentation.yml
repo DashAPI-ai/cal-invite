@@ -9,6 +9,7 @@ on:
     paths:
       - "README.md"
       - "RELEASE_NOTES.md"
+      - "UPGRADING.md"
       - "CHANGELOG.md"
       - "CONFIGURATION.md"
       - "CACHING.md"
@@ -27,6 +28,7 @@ on:
     paths:
       - "README.md"
       - "RELEASE_NOTES.md"
+      - "UPGRADING.md"
       - "CHANGELOG.md"
       - "CONFIGURATION.md"
       - "CACHING.md"
@@ -108,7 +110,7 @@ jobs:
     # Pull requests only build the docs, so a broken RDoc build fails before merge.
     - name: Setup Pages
       if: github.event_name != 'pull_request'
-      uses: actions/configure-pages@v5
+      uses: actions/configure-pages@v6
 
     - name: Upload artifact
       if: github.event_name != 'pull_request'

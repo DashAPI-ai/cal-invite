@@ -371,7 +371,7 @@ every subsequent `:request`/`:cancel` for that meeting.
 
 A working reference implementation of this whole pattern — a `Meeting` model
 persisting `uid`/`sequence`, and controller actions that send/reschedule/cancel
-— lives in [`Example/calendar_app`](Example/calendar_app): see
+— lives in [`Example/calendar_app`](https://github.com/DashAPI-ai/cal-invite/tree/main/Example/calendar_app#readme): see
 `app/models/meeting.rb` and `app/controllers/meetings_controller.rb`. The demo requires CalInvite 1.x and administrator credentials.
 
 ## Tracking RSVPs: what the gem does and doesn't do

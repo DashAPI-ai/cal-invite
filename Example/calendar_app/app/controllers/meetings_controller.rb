@@ -42,7 +42,7 @@ class MeetingsController < ApplicationController
       format.ics do
         if stale?(meeting)
           ics = Rails.cache.fetch([meeting, :ics, ics_method]) do
-            meeting.to_cal_event.generate_calendar_url(:ics, method: ics_method)
+            meeting.to_cal_event.to_ics(method: ics_method)
           end
           send_data ics, type: :ics, disposition: "attachment", filename: "#{meeting.title.parameterize}.ics"
         end
