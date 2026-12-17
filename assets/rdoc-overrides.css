@@ -22,6 +22,15 @@ main img {
   text-decoration: none;
 }
 
+/* RDoc positions the desktop theme toggle absolutely. Keep the link in
+   the first row even when the table-of-contents column is absent. */
+@media (width > 1023px) {
+  .top-navbar .navbar-repo {
+    grid-area: 1 / 3;
+    margin-right: calc(var(--space-6) + 2.5rem + var(--space-2));
+  }
+}
+
 .navbar-repo:hover,
 .navbar-repo:focus-visible {
   text-decoration: underline;
