@@ -1,0 +1,20 @@
+# frozen_string_literal: true
+source "https://rubygems.org"
+
+group :development, :test do
+  gem "bundler"
+  gem "logger"
+  gem "mutex_m"
+  gem "bigdecimal"
+  gem "rails", "~> 8.1.0"
+  gem "actionview", "~> 8.1.0"
+  gem "activesupport", "~> 8.1.0"
+  gem "activemodel", "~> 8.1.0"
+  gem "minitest"
+  gem "rake", "~> 13.0"
+  gem "tzinfo"
+  gem "uri"
+end
+
+gem "simplecov", require: false, group: :test
+gem "icalendar", "~> 2.10", require: false, group: :test

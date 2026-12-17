@@ -32,6 +32,7 @@ module CalInvite
       # @see #generate_all_day_event
       # @see #generate_single_event
       def generate
+        event.validate!
         if event.all_day
           generate_all_day_event
         else
@@ -77,8 +78,7 @@ module CalInvite
       #
       # @return [String] Date range in format 'YYYYMMDD/YYYYMMDD'
       def format_all_day_dates
-        start_date = event.start_time || Time.now
-        end_date = event.end_time || (start_date + 86400) # Add one day if no end_time
+        start_date, end_date = event.date_range
 
         "#{start_date.strftime('%Y%m%d')}/#{end_date.strftime('%Y%m%d')}"
       end
@@ -95,7 +95,7 @@ module CalInvite
         start_time = event.start_time
         end_time = event.end_time
 
-        "#{start_time.utc.strftime('%Y%m%dT%H%M%SZ')}/#{end_time.utc.strftime('%Y%m%dT%H%M%SZ')}"
+        "#{start_time.getutc.strftime('%Y%m%dT%H%M%SZ')}/#{end_time.getutc.strftime('%Y%m%dT%H%M%SZ')}"
       end
 
       # Adds optional parameters to the URL parameters hash.
@@ -104,14 +104,12 @@ module CalInvite
       # @param params [Hash] The parameters hash to update
       # @return [Hash] The updated parameters hash with optional parameters added
       def add_optional_params(params)
-        description_parts = []
-        description_parts << format_description if format_description
-        description_parts << "Virtual Meeting URL: #{format_url}" if format_url
-        params[:details] = url_encode(description_parts.join("\n\n")) if description_parts.any?
+        params[:details] = url_encode(format_description_with_url)
         params[:location] = url_encode(format_location) if format_location
         params[:ctz] = url_encode(event.timezone) if event.timezone
         params[:add] = url_encode(attendee_emails.join(',')) if attendee_emails.any?
-        params[:recur] = url_encode("RRULE:#{event.rrule}") if event.rrule
+        rule = rrule_line
+        params[:recur] = url_encode(rule) if rule
         params[:crm] = event.busy ? 'BUSY' : 'AVAILABLE' unless event.busy.nil?
         params
       end

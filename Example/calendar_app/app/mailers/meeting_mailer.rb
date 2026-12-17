@@ -8,20 +8,16 @@
 # on the attachment's Content-Type header. See CONFIGURATION.md's "Email
 # meeting invites (RSVP-capable)".
 class MeetingMailer < ApplicationMailer
-  def invite(meeting, method: :request)
-    @meeting = meeting
+  def invite(recipient, revision)
+    @meeting = recipient.meeting.reload
+    return unless @meeting.sequence == revision
 
-    content = meeting.to_cal_event.generate_calendar_url(:ics, method: method)
+    method = @meeting.status == "cancelled" ? :cancel : :request
+    event = @meeting.to_cal_event(recipients: [recipient])
+    file = event.calendar_attachment(method: method)
+    attachments[file.filename] = { mime_type: file.content_type, content: file.content }
 
-    attachments["meeting.ics"] = {
-      mime_type: "text/calendar; method=#{method.to_s.upcase}",
-      content: content
-    }
-
-    mail(
-      to: meeting.meeting_attendees.map(&:email),
-      from: meeting.organizer_email,
-      subject: method == :cancel ? "Cancelled: #{meeting.title}" : meeting.title
-    )
+    mail(to: recipient.email, from: @meeting.organizer_email,
+         subject: method == :cancel ? "Cancelled: #{@meeting.title}" : @meeting.title)
   end
 end

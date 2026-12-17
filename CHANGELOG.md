@@ -1,5 +1,12 @@
 # Cal Invite
 
+## [v1.0.0] - 2026-12-17
+
+- Add calendar collections, recurrence rules and exceptions, date-based events, participant roles, conference metadata, attachments, categories, custom reminders and provider discovery.
+- Add `to_ics`, `calendar_url`, `calendar_urls` and `calendar_attachment`. Validate updates before assignment and use date-specific timezone transitions.
+- Validate scheduling methods, mailboxes, text, URLs and numeric fields. Generate distinct session UIDs and correct exclusive end dates. Protect the example’s administration and mail delivery.
+- **Breaking changes** include stricter validation, plain exports without METHOD, removal of obsolete configuration and the global provider alias, and standalone operation without ActiveSupport. See the [release notes and migration guide](RELEASE_NOTES.md).
+
 ## [v0.3.3] - 2026-12-17
 
 - Generated calendars now end with a single CRLF after `END:VCALENDAR`, as required by RFC 5545 §3.4 (#46). Remove any workaround that appends a CRLF.

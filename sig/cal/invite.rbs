@@ -1,4 +1,53 @@
 module CalInvite
-    VERSION: String
-    # See the writing guide of rbs: https://github.com/ruby/rbs#guides
+  VERSION: String
+  type provider = String | Symbol
+  type attributes = Hash[String | Symbol, untyped]
+
+  def self.supported_providers: () -> Array[Symbol]
+  def self.supports?: (provider, String | Symbol) -> bool
+
+  class ValidationError < ArgumentError
+  end
+
+  class InvalidMethodError < ValidationError
+  end
+
+  class InvalidRecurrenceError < ValidationError
+  end
+
+  class InvalidTimezoneError < ValidationError
+  end
+
+  class UnsupportedProviderError < ValidationError
+  end
+
+  class Attachment
+    attr_reader filename: String
+    attr_reader content_type: String
+    attr_reader content: String
+    attr_reader headers: Hash[String, String]
+  end
+
+  class Event
+    def initialize: (?attributes) -> void
+    def update_attributes: (attributes) -> self
+    def validate!: () -> true
+    def valid?: () -> bool
+    def validation_errors: () -> Array[String]
+    def generate_calendar_url: (provider, ?method: (Symbol | String)?) -> String
+    def to_ics: (?method: (Symbol | String)?) -> String
+    def calendar_url: (provider) -> String
+    def calendar_urls: (provider) -> Array[String]
+                     | (?providers: Array[provider]) -> Hash[provider, String | Array[String]]
+    def calendar_attachment: (?method: (Symbol | String)?, ?filename: String) -> Attachment
+    attr_accessor uid: String
+    attr_accessor sequence: Integer
+    attr_accessor title: String
+  end
+
+  class Calendar
+    def initialize: (?name: String?) -> void
+    def add_event: (Event) -> self
+    def to_ics: () -> String
+  end
 end

@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
-# Mirrors CalInvite's attendee partstat values, kept in sync by whatever
-# reply channel the host app wires up (see EventRepliesController for an
-# illustrative inbound-email example).
+# Mirrors CalInvite's attendee partstat values, kept in sync by the host application.
 class MeetingAttendee < ApplicationRecord
   PARTSTATS = %w[needs_action accepted declined tentative delegated].freeze
 

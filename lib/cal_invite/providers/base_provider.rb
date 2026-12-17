@@ -12,11 +12,11 @@ module CalInvite
       # Initialize a new calendar provider
       #
       # @param event [CalInvite::Event] The event to generate a calendar URL for
-      # @param method [Symbol] The iCalendar METHOD (:publish or :request). Only
+      # @param method [Symbol, String, nil] The iCalendar METHOD (:publish or :request). Only
       #   meaningful to the ics-family providers; URL-based providers ignore it.
-      def initialize(event, method: :publish)
+      def initialize(event, method: nil)
         @event = event
-        @method = method
+        @method = method.nil? ? nil : Scheduling.normalize(method)
       end
 
       # Generate a calendar URL or content for the event.
@@ -57,27 +57,17 @@ module CalInvite
       # Get the URL for virtual meetings
       # @return [String, nil] The URL or nil if not present
       def format_url
-        event.url
+        event.url || event.conference&.transform_keys(&:to_sym)&.fetch(:url)
       end
 
       # Format description including URL if present
       # @return [String, nil] The formatted description with URL
       def format_description_with_url
         parts = []
-        parts << format_description if format_description
+        description = format_description
+        parts << description unless description.empty?
         parts << "Virtual Meeting URL: #{format_url}" if format_url
         parts.join("\n\n")
-      end
-
-      def add_optional_params(params)
-        params[:description] = url_encode(format_description_with_url) if format_description || format_url
-        params[:location] = url_encode(format_location) if format_location
-
-        if event.show_attendees && event.attendees&.any?
-          params[:attendees] = attendee_emails.join(',')
-        end
-
-        params
       end
 
       # Get the list of attendees if showing attendees is enabled
@@ -115,8 +105,6 @@ module CalInvite
         attendee[key.to_s]
       end
 
-      NO_RSVP_METHODS = %i[reply counter decline_counter].freeze
-
       PARTSTAT_VALUES = {
         accepted: "ACCEPTED",
         declined: "DECLINED",
@@ -142,12 +130,10 @@ module CalInvite
 
         cn = name ? ";CN=#{quoted_param(name)}" : ""
         partstat = PARTSTAT_VALUES[partstat_key&.to_sym] || "NEEDS-ACTION"
-        # REPLY/COUNTER/DECLINECOUNTER all flow attendee -> organizer; RSVP=TRUE
-        # ("please respond") only makes sense on an organizer -> attendee REQUEST.
-        rsvp_default = !NO_RSVP_METHODS.include?(method)
-        rsvp = (rsvp_override.nil? ? rsvp_default : rsvp_override) ? ";RSVP=TRUE" : ""
-
-        "ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=#{partstat}#{rsvp}#{cn}:mailto:#{email}"
+        rsvp = method == :request && rsvp_override != false ? ";RSVP=TRUE" : ""
+        role = Validation::ROLES.fetch((attendee_hash_value(attendee, :role) || :required).to_sym)
+        type = (attendee_hash_value(attendee, :cutype) || :individual).to_s.upcase
+        "ATTENDEE;CUTYPE=#{type};ROLE=#{role};PARTSTAT=#{partstat}#{rsvp}#{cn}:mailto:#{email}"
       end
 
       # Format the ORGANIZER property for iCalendar output. Like attendees, the
@@ -170,13 +156,13 @@ module CalInvite
       # naturally as a Ruby symbol.
       # @return [String] e.g. "REQUEST", "DECLINECOUNTER"
       def method_value
-        method == :decline_counter ? "DECLINECOUNTER" : method.to_s.upcase
+        Scheduling::METHODS.fetch(method)
       end
 
       # The STATUS property, driven by the iCalendar METHOD in use.
       # @return [String] "STATUS:CANCELLED" for :cancel, "STATUS:CONFIRMED" otherwise
       def status_line
-        method == :cancel ? "STATUS:CANCELLED" : "STATUS:CONFIRMED"
+        method == :cancel ? "STATUS:CANCELLED" : "STATUS:#{(event.status || :confirmed).to_s.upcase}"
       end
 
       # Converts a time to local wall-clock time for the event's timezone, for use in
@@ -190,33 +176,15 @@ module CalInvite
         CalInvite::IcalTimezone.local_time(event.timezone, time) || time
       end
 
-      # Builds the VTIMEZONE component lines for the event's timezone, if applicable.
-      # @return [Array<String>, nil] iCalendar lines, or nil for UTC/unrecognized timezones
-      def vtimezone_lines
-        CalInvite::IcalTimezone.vtimezone_lines(event.timezone)
-      end
 
-      # Format the GEO property from Event#geo.
-      # @return [String, nil] The formatted GEO line, or nil if no geo is set
-      # @raise [ArgumentError] if lat/lng aren't numeric
       def geo_line
         return nil unless event.geo
 
-        lat, lng = event.geo.is_a?(Hash) ? [event.geo[:lat] || event.geo["lat"], event.geo[:lng] || event.geo["lng"]] : event.geo
-        return nil unless lat && lng
-
-        "GEO:#{Float(lat)};#{Float(lng)}"
-      rescue TypeError, ArgumentError
-        raise ArgumentError, "geo lat/lng must be numeric (got #{event.geo.inspect})"
+        "GEO:#{Validation.coordinates(event.geo).join(';')}"
       end
 
-      # The SEQUENCE property, from Event#sequence.
-      # @return [String] e.g. "SEQUENCE:0"
-      # @raise [ArgumentError] if sequence isn't an integer
       def sequence_line
-        "SEQUENCE:#{Integer(event.sequence)}"
-      rescue TypeError, ArgumentError
-        raise ArgumentError, "sequence must be an integer (got #{event.sequence.inspect})"
+        "SEQUENCE:#{Validation.integer(event.sequence, 'sequence')}"
       end
 
       # The TRANSP property, from Event#busy (default true).
@@ -252,10 +220,8 @@ module CalInvite
       # The RRULE property, from Event#rrule, if set.
       # @return [String, nil] e.g. "RRULE:FREQ=WEEKLY;COUNT=5", or nil if no rrule is set
       def rrule_line
-        return nil unless event.rrule
-
-        value = event.rrule.to_s
-        value.start_with?("RRULE:") ? value : "RRULE:#{value}"
+        rule = event.normalized_rule
+        "RRULE:#{rule}" if rule
       end
 
       # Builds VALARM sub-components from Event#reminders (minutes-before-start values).
@@ -263,8 +229,11 @@ module CalInvite
       def valarm_lines
         return [] unless event.reminders&.any?
 
-        event.reminders.flat_map do |minutes|
-          ["BEGIN:VALARM", "TRIGGER:-PT#{minutes.to_i}M", "ACTION:DISPLAY", "DESCRIPTION:Reminder", "END:VALARM"]
+        event.reminders.flat_map do |item|
+          options = item.is_a?(Hash) ? item.transform_keys(&:to_sym) : { minutes_before: item }
+          minutes = Validation.integer(options[:minutes_before], "reminder")
+          description = escape_text(options[:description] || "Reminder")
+          ["BEGIN:VALARM", "TRIGGER:-PT#{minutes}M", "ACTION:DISPLAY", "DESCRIPTION:#{description}", "END:VALARM"]
         end
       end
 

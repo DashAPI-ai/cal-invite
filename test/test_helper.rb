@@ -1,15 +1,17 @@
 # frozen_string_literal: true
 
 $LOAD_PATH.unshift File.expand_path("../lib", __dir__)
-require "cal_invite"
+
 require "minitest/autorun"
 
 # Configure SimpleCov
 require "simplecov"
 SimpleCov.start do
-  add_filter "/test/"
+  respond_to?(:skip) ? skip("/test/") : add_filter("/test/")
   enable_coverage :branch
 end
+
+require "cal_invite"
 
 # Reset configuration before tests
 CalInvite.reset_configuration!

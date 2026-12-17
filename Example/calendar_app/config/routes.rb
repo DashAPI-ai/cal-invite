@@ -33,8 +33,4 @@ Rails.application.routes.draw do
       post :cancel
     end
   end
-
-  # Illustrative inbound-reply webhook target. Not wired to a real inbound
-  # email provider — see EventRepliesController's comments.
-  post "event_replies", to: "event_replies#create"
 end

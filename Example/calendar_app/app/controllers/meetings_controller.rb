@@ -7,6 +7,12 @@
 # record, then reusing them so mail clients recognize later sends as updates
 # to the same event rather than new, unrelated ones.
 class MeetingsController < ApplicationController
+  before_action :require_demo_admin
+  rate_limit to: 10, within: 1.minute, only: %i[create reschedule cancel]
+  rescue_from ActiveRecord::RecordInvalid, CalInvite::ValidationError do
+    head :unprocessable_entity
+  end
+
   def index
     @meetings = Meeting.order(created_at: :desc)
   end
@@ -30,7 +36,7 @@ class MeetingsController < ApplicationController
   # attendee emails, so shared caches and CDNs must not store it.
   def show
     meeting = Meeting.includes(:meeting_attendees).find(params[:id])
-    ics_method = meeting.status == "cancelled" ? :cancel : :publish
+    ics_method = meeting.status == "cancelled" ? :cancel : nil
 
     respond_to do |format|
       format.ics do
@@ -51,13 +57,14 @@ class MeetingsController < ApplicationController
   def create
     @meeting = Meeting.new(meeting_params)
 
-    if @meeting.save
-      attendee_emails_param.each { |email| @meeting.meeting_attendees.create!(email: email) }
-      MeetingMailer.invite(@meeting, method: :request).deliver_later
-      redirect_to meetings_path, notice: "Invite sent for \"#{@meeting.title}\"."
-    else
-      render :new, status: :unprocessable_entity
-    end
+    @meeting.organizer_email = ENV.fetch("CAL_INVITE_ORGANIZER", "organizer@example.com")
+    emails = attendee_emails_param.uniq
+    return head :unprocessable_entity unless emails.size.between?(1, 50)
+
+    emails.each { |email| @meeting.meeting_attendees.build(email: email) }
+    @meeting.save!
+    @meeting.queue_invitations
+    redirect_to meetings_path, notice: "Invitations queued."
   end
 
   # Reschedules the meeting and re-sends it as an updated :request — same
@@ -65,10 +72,8 @@ class MeetingsController < ApplicationController
   # calendars instead of creating a duplicate.
   def reschedule
     meeting = Meeting.find(params[:id])
-    meeting.update!(reschedule_params)
-    meeting.bump_sequence!
-
-    MeetingMailer.invite(meeting, method: :request).deliver_later
+    meeting.revise!(reschedule_params, expected: params.require(:sequence))
+    meeting.queue_invitations
     redirect_to meetings_path, notice: "\"#{meeting.title}\" rescheduled and resent."
   end
 
@@ -76,8 +81,8 @@ class MeetingsController < ApplicationController
   # so calendar clients remove the event rather than leaving a stale copy.
   def cancel
     meeting = Meeting.find(params[:id])
-    MeetingMailer.invite(meeting, method: :cancel).deliver_later
-    meeting.cancel!
+    meeting.cancel!(expected: params.require(:sequence))
+    meeting.queue_invitations
 
     redirect_to meetings_path, notice: "\"#{meeting.title}\" cancelled."
   end
@@ -87,7 +92,7 @@ class MeetingsController < ApplicationController
   def meeting_params
     params.require(:meeting).permit(
       :title, :start_time, :end_time, :location, :video_url,
-      :description, :timezone, :organizer_name, :organizer_email
+      :description, :timezone, :organizer_name
     )
   end
 
