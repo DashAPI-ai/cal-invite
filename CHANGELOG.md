@@ -1,6 +1,6 @@
 # Cal Invite
 
-## [v2.0.0] - Unreleased
+## [v2.0.0] - 2026-12-17
 
 - Read, edit and validate iCalendar documents in Ruby, including inbound meeting replies (#50). Remove the separate calendar gem from every test bundle.
 - Configure PRODID globally, per event or per calendar (#51).

@@ -41,7 +41,7 @@ module CalInvite
       [Time.utc(2027, 3, 14, 7), Time.utc(2027, 11, 7, 6)].each do |instant|
         [-1, 0, 1].each do |offset|
           time = instant + offset
-          expected = iana.utc_to_local(time).utc_offset
+          expected = iana.period_for_utc(time).utc_total_offset
           assert_equal expected, zone.offset_at(time)
           assert_equal expected, zone.utc_to_local(time).utc_offset
         end

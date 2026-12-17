@@ -32,8 +32,6 @@ Use `CalInvite::Event` to create an invitation or provider link from your own da
 
 ## Installation
 
-The examples here target the upcoming 2.0 release. Check the published version before installing the 2.x series.
-
 CalInvite is published on [RubyGems](https://rubygems.org/gems/cal-invite). It requires Ruby 3.0 or newer. It runs standalone with TZInfo and URI. Rails applications can use the same API.
 
 ```ruby
